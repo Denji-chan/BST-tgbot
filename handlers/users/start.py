@@ -1,5 +1,10 @@
-"""/start va ro'yxatdan o'tish: til -> ism -> familiya -> kontakt -> tug'ilgan kun -> tasdiqlash."""
+"""/start va ro'yxatdan o'tish: til -> ism -> familiya -> kontakt -> tug'ilgan kun -> tasdiqlash.
 
+Ro'yxatdan o'tgach, mijoz telefon raqami bo'yicha Billz'ga bog'lanadi (yoki Billz'da yaratiladi).
+Billz o'sha paytda ishlamasa, bog'lash har 10 daqiqada qayta uriniladi.
+"""
+
+import logging
 from datetime import datetime
 
 from aiogram import F, Router
@@ -8,23 +13,25 @@ from aiogram.fsm.context import FSMContext
 from aiogram.types import CallbackQuery, Message, ReplyKeyboardRemove
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from data.config import DEVELOPER_ID, TIMEZONE
+from data.config import DEVELOPER_ID, RULES, TIMEZONE
 from keyboards.default.contact import contact_keyboard
 from keyboards.default.main_menu import admin_menu, user_menu
 from keyboards.inline.callbacks import LanguageCb, RegistrationCb
 from keyboards.inline.language import language_keyboard
 from keyboards.inline.registration import confirm_registration_keyboard
-from services import referral
+from services import billz_sync, referral
+from services.billz_sync import BillzGateway
 from services.registration_service import RegistrationStatus, register_user
 from services.validators import clean_name, parse_birth_date
 from states.registration import Registration
 from utils.db_api.models import Admin, User
-from utils.misc.formatting import esc, fmt_date
+from utils.misc.formatting import esc, fmt_date, money
 from utils.misc.i18n import LANGUAGES, Translate, Translator
 from utils.misc.phone import normalize_phone
 from utils.misc.throttling import rate_limit
 
 router = Router(name="users.start")
+logger = logging.getLogger(__name__)
 
 
 @router.message(CommandStart(), flags=rate_limit(2, "start"))
@@ -152,7 +159,9 @@ async def reg_restart(call: CallbackQuery, state: FSMContext, t: Translate) -> N
 
 
 @router.callback_query(Registration.confirm, RegistrationCb.filter(F.action == "ok"))
-async def reg_confirm(call: CallbackQuery, state: FSMContext, session: AsyncSession, t: Translate) -> None:
+async def reg_confirm(
+    call: CallbackQuery, state: FSMContext, session: AsyncSession, t: Translate, billz: BillzGateway
+) -> None:
     data = await state.get_data()
     await call.message.edit_reply_markup(reply_markup=None)
     result = await register_user(
@@ -179,4 +188,12 @@ async def reg_confirm(call: CallbackQuery, state: FSMContext, session: AsyncSess
         )
         if result.referrer is not None:
             await call.message.answer(t("reg.referral_attached", name=esc(result.referrer.first_name)))
+        try:
+            link = await billz_sync.link_user(session, billz, result.user, datetime.now(TIMEZONE), TIMEZONE, RULES)
+        except Exception as err:  # Billz ishlamasa ham ro'yxatdan o'tish buzilmaydi
+            logger.warning("Billz: yangi mijoz %s bog'lanmadi, keyinroq qayta uriniladi: %s", result.user.id, err)
+            await session.rollback()
+        else:
+            if link.linked and link.opening_balance > 0:
+                await call.message.answer(t("reg.opening_balance", balance=money(link.opening_balance)))
     await call.answer()

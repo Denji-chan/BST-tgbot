@@ -56,7 +56,9 @@ def test_no_echo_handler_and_no_pipfile():
 def test_env_is_ignored_and_dist_has_required_keys():
     assert ".env" in (ROOT / ".gitignore").read_text(encoding="utf-8").splitlines()
     dist = (ROOT / ".env.dist").read_text(encoding="utf-8")
-    for key in ("BOT_TOKEN=", "DEVELOPER_ID=", "DATABASE_URL=", "TIMEZONE=", "CASHBACK_MAX_USE_PERCENT="):
+    for key in ("BOT_TOKEN=", "DEVELOPER_ID=", "DATABASE_URL=", "TIMEZONE=", "BILLZ_SECRET_TOKEN=", "BILLZ_READ_ONLY="):
         assert key in dist
-    # Namuna faylda haqiqiy token bo'lmasligi kerak
+    # Namuna faylda haqiqiy token va kalit bo'lmasligi kerak
     assert "BOT_TOKEN=\n" in dist
+    assert "BILLZ_SECRET_TOKEN=\n" in dist
+    assert "BILLZ_READ_ONLY=true" in dist  # birinchi ishga tushirish faqat o'qish rejimida

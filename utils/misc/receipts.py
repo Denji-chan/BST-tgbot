@@ -1,15 +1,14 @@
-"""Xarid matnlari: admin uchun ko'rib chiqish va mijoz uchun chek. Barcha so'zlar locales'dan."""
+"""Billz'dan kelgan xarid haqida mijozga xabar matni. Barcha so'zlar locales'dan."""
 
 from collections.abc import Callable
 
-from services.cashback import PurchaseCalculation
-from services.items import Item
+from utils.db_api.repositories.purchases import ItemData
 from utils.misc.formatting import esc, money
 
 Translate = Callable[..., str]
 
 
-def items_text(t: Translate, items: list[Item]) -> str:
+def items_text(t: Translate, items: list[ItemData]) -> str:
     lines = []
     for item in items:
         if item.quantity == 1:
@@ -24,36 +23,29 @@ def items_text(t: Translate, items: list[Item]) -> str:
                     amount=money(item.amount),
                 )
             )
-    return "\n".join(lines)
+    return "\n".join(lines) if lines else t("receipt.no_items")
 
 
-def _amount_lines(t: Translate, calc: PurchaseCalculation) -> str:
-    lines = [t("receipt.subtotal", amount=money(calc.subtotal))]
-    if calc.birthday_discount:
-        lines.append(t("receipt.birthday_discount", amount=money(calc.birthday_discount)))
-        lines.append(t("receipt.total", amount=money(calc.total)))
-    lines.append(t("receipt.cashback_used", amount=money(calc.cashback_used)))
-    lines.append(t("receipt.paid", amount=money(calc.paid)))
-    lines.append(t("receipt.cashback_earned", amount=money(calc.cashback_earned)))
-    return "\n".join(lines)
-
-
-def admin_preview(
-    t: Translate, customer_name: str, customer_id: int, items: list[Item], calc: PurchaseCalculation
+def customer_receipt(
+    t: Translate, items: list[ItemData], total: int, cashback_used: int, paid: int, cashback_earned: int, balance: int
 ) -> str:
-    return t(
-        "purchase.preview",
-        name=esc(customer_name),
-        customer_id=customer_id,
-        items=items_text(t, items),
-        amounts=_amount_lines(t, calc),
+    amounts = "\n".join(
+        [
+            t("receipt.total", amount=money(total)),
+            t("receipt.cashback_used", amount=money(cashback_used)),
+            t("receipt.paid", amount=money(paid)),
+            t("receipt.cashback_earned", amount=money(cashback_earned)),
+        ]
     )
+    return t("receipt.customer", items=items_text(t, items), amounts=amounts, balance=money(balance))
 
 
-def customer_receipt(t: Translate, items: list[Item], calc: PurchaseCalculation, balance: int) -> str:
+def return_receipt(t: Translate, items: list[ItemData], total: int, taken: int, refunded: int, balance: int) -> str:
     return t(
-        "receipt.customer",
+        "receipt.return",
         items=items_text(t, items),
-        amounts=_amount_lines(t, calc),
+        total=money(total),
+        taken=money(taken),
+        refunded=money(refunded),
         balance=money(balance),
     )

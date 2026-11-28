@@ -15,11 +15,17 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 DEFAULT_TIMEZONE = "Asia/Tashkent"
 DEFAULT_LOG_LEVEL = "INFO"
 DEFAULT_LOG_DIR = "logs"
-DEFAULT_CASHBACK_MAX_USE_PERCENT = 50
+DEFAULT_DATABASE_URL = "sqlite+aiosqlite:///bestshop.db"
+DEFAULT_BILLZ_BASE_URL = "https://api-admin.billz.ai"
+DEFAULT_BILLZ_SYNC_SECONDS = 120
+MIN_BILLZ_SYNC_SECONDS = 60
 
 _TOKEN_RE = re.compile(r"^\d{5,}:[A-Za-z0-9_-]{30,}$")
-_DB_PREFIX = "postgresql+asyncpg://"
+_DB_PREFIXES = ("postgresql+asyncpg://", "sqlite+aiosqlite:///")
+_UUID_RE = re.compile(r"^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$")
 _LOG_LEVELS = ("DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL")
+_TRUE = {"1", "true", "yes", "ha", "on"}
+_FALSE = {"0", "false", "no", "yoq", "yo'q", "off"}
 
 
 class ConfigError(Exception):
@@ -40,11 +46,31 @@ class Settings:
     timezone: ZoneInfo
     log_level: int
     log_dir: Path
-    cashback_max_use_percent: int = 50
+    billz_secret_token: str = ""
+    billz_base_url: str = DEFAULT_BILLZ_BASE_URL
+    billz_shop_id: str = ""
+    billz_read_only: bool = True
+    billz_sync_seconds: int = DEFAULT_BILLZ_SYNC_SECONDS
+
+    @property
+    def is_sqlite(self) -> bool:
+        return self.database_url.startswith("sqlite")
 
 
 def _get(raw: Mapping[str, str], name: str) -> str:
     return (raw.get(name) or "").strip()
+
+
+def _bool(raw: Mapping[str, str], name: str, default: bool, problems: list[str]) -> bool:
+    value = _get(raw, name).lower()
+    if not value:
+        return default
+    if value in _TRUE:
+        return True
+    if value in _FALSE:
+        return False
+    problems.append(f"{name} true yoki false bo'lishi kerak")
+    return default
 
 
 def build_settings(raw: Mapping[str, str]) -> Settings:
@@ -68,11 +94,9 @@ def build_settings(raw: Mapping[str, str]) -> Settings:
         except ValueError:
             problems.append("DEVELOPER_ID musbat butun son bo'lishi kerak")
 
-    database_url = _get(raw, "DATABASE_URL")
-    if not database_url:
-        problems.append("DATABASE_URL bo'sh")
-    elif not database_url.startswith(_DB_PREFIX):
-        problems.append(f"DATABASE_URL '{_DB_PREFIX}' bilan boshlanishi kerak")
+    database_url = _get(raw, "DATABASE_URL") or DEFAULT_DATABASE_URL
+    if not database_url.startswith(_DB_PREFIXES):
+        problems.append(f"DATABASE_URL quyidagilardan biri bilan boshlanishi kerak: {', '.join(_DB_PREFIXES)}")
 
     timezone_name = _get(raw, "TIMEZONE") or DEFAULT_TIMEZONE
     timezone: ZoneInfo | None = None
@@ -87,14 +111,28 @@ def build_settings(raw: Mapping[str, str]) -> Settings:
 
     log_dir = Path(_get(raw, "LOG_DIR") or DEFAULT_LOG_DIR)
 
-    max_use_raw = _get(raw, "CASHBACK_MAX_USE_PERCENT") or str(DEFAULT_CASHBACK_MAX_USE_PERCENT)
-    cashback_max_use_percent = DEFAULT_CASHBACK_MAX_USE_PERCENT
+    billz_secret_token = _get(raw, "BILLZ_SECRET_TOKEN")
+    if not billz_secret_token:
+        problems.append("BILLZ_SECRET_TOKEN bo'sh. Billz: Настройки -> Настройки компании -> Ключи интеграции")
+
+    billz_base_url = (_get(raw, "BILLZ_BASE_URL") or DEFAULT_BILLZ_BASE_URL).rstrip("/")
+    if not billz_base_url.startswith("https://"):
+        problems.append("BILLZ_BASE_URL https:// bilan boshlanishi kerak")
+
+    billz_shop_id = _get(raw, "BILLZ_SHOP_ID")
+    if billz_shop_id and not _UUID_RE.match(billz_shop_id):
+        problems.append("BILLZ_SHOP_ID UUID ko'rinishida bo'lishi kerak (bo'sh qoldirsa ham bo'ladi)")
+
+    billz_read_only = _bool(raw, "BILLZ_READ_ONLY", True, problems)
+
+    sync_raw = _get(raw, "BILLZ_SYNC_SECONDS") or str(DEFAULT_BILLZ_SYNC_SECONDS)
+    billz_sync_seconds = DEFAULT_BILLZ_SYNC_SECONDS
     try:
-        cashback_max_use_percent = int(max_use_raw)
-        if not 0 <= cashback_max_use_percent <= 100:
+        billz_sync_seconds = int(sync_raw)
+        if billz_sync_seconds < MIN_BILLZ_SYNC_SECONDS:
             raise ValueError
     except ValueError:
-        problems.append("CASHBACK_MAX_USE_PERCENT 0 dan 100 gacha butun son bo'lishi kerak")
+        problems.append(f"BILLZ_SYNC_SECONDS kamida {MIN_BILLZ_SYNC_SECONDS} bo'lgan butun son bo'lishi kerak")
 
     if problems:
         raise ConfigError(problems)
@@ -107,5 +145,9 @@ def build_settings(raw: Mapping[str, str]) -> Settings:
         timezone=timezone,  # type: ignore[arg-type]
         log_level=getattr(logging, log_level_name),
         log_dir=log_dir,
-        cashback_max_use_percent=cashback_max_use_percent,
+        billz_secret_token=billz_secret_token,
+        billz_base_url=billz_base_url,
+        billz_shop_id=billz_shop_id,
+        billz_read_only=billz_read_only,
+        billz_sync_seconds=billz_sync_seconds,
     )

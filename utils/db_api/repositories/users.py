@@ -30,6 +30,31 @@ async def get_by_phone(session: AsyncSession, phone: str) -> User | None:
     return await session.scalar(select(User).where(User.phone == phone))
 
 
+async def get_by_billz_client_id(session: AsyncSession, client_id: str, for_update: bool = False) -> User | None:
+    stmt = select(User).where(User.billz_client_id == client_id)
+    if for_update:
+        stmt = stmt.with_for_update()
+    return await session.scalar(stmt)
+
+
+async def by_billz_client_ids(session: AsyncSession, client_ids: list[str]) -> dict[str, User]:
+    if not client_ids:
+        return {}
+    result = await session.scalars(select(User).where(User.billz_client_id.in_(client_ids)))
+    return {u.billz_client_id: u for u in result}
+
+
+async def unlinked(session: AsyncSession, limit: int = 50) -> list[User]:
+    """Hali Billz'ga bog'lanmagan mijozlar (Billz ishlamay qolgan paytda ro'yxatdan o'tganlar)."""
+    stmt = select(User).where(User.billz_client_id.is_(None)).order_by(User.id).limit(limit)
+    return list(await session.scalars(stmt))
+
+
+async def linked(session: AsyncSession) -> list[User]:
+    stmt = select(User).where(User.billz_client_id.is_not(None)).order_by(User.id)
+    return list(await session.scalars(stmt))
+
+
 async def create(
     session: AsyncSession,
     *,
@@ -102,6 +127,7 @@ def _list_query(now: datetime):
             func.count(Purchase.id).label("cnt"),
             func.coalesce(func.sum(Purchase.total), 0).label("total"),
         )
+        .where(Purchase.order_type == Purchase.TYPE_SALE)
         .group_by(Purchase.user_id)
         .subquery()
     )

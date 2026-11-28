@@ -15,7 +15,6 @@ def user_menu(t: Translate) -> ReplyKeyboardMarkup:
 
 def admin_menu(t: Translate, is_developer: bool) -> ReplyKeyboardMarkup:
     rows = [
-        [KeyboardButton(text=t("btn.admin_purchase"))],
         [KeyboardButton(text=t("btn.admin_stats")), KeyboardButton(text=t("btn.admin_users"))],
         [KeyboardButton(text=t("btn.admin_texts")), KeyboardButton(text=t("btn.admin_broadcast"))],
     ]
@@ -35,7 +34,6 @@ def cancel_keyboard(t: Translate) -> ReplyKeyboardMarkup:
 
 
 ADMIN_MENU_KEYS = (
-    "btn.admin_purchase",
     "btn.admin_stats",
     "btn.admin_users",
     "btn.admin_texts",

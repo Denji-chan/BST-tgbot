@@ -11,12 +11,14 @@ pytest.importorskip("pytest_asyncio")
 pytest.importorskip("aiogram")
 pytest.importorskip("apscheduler")
 
-from services import template_service  # noqa: E402
-from services.items import Item  # noqa: E402
-from services.purchase_service import register_purchase  # noqa: E402
+from services import cashback_service, template_service  # noqa: E402
+from services.billz_sync import PurchaseNotice, RewardNotice, SyncReport  # noqa: E402
 from services.rules import BusinessRules  # noqa: E402
+from tests.db.billz_fake import FakeGateway  # noqa: E402
 from utils import scheduler as jobs  # noqa: E402
+from utils.db_api.models import CashbackTransaction  # noqa: E402
 from utils.db_api.repositories import admins, users  # noqa: E402
+from utils.db_api.repositories.purchases import ItemData  # noqa: E402
 from utils.misc.i18n import Translator  # noqa: E402
 
 TZ = ZoneInfo("Asia/Tashkent")
@@ -50,16 +52,12 @@ def freeze(monkeypatch):
 
 
 async def _buy(session, user, at):
-    await register_purchase(
-        session,
-        user_id=user.id,
-        admin_telegram_id=1,
-        items=[Item("X", 1, 100_000)],
-        use_cashback=False,
-        now=at,
-        tz=TZ,
-        business=RULES,
+    """Billz'dagi 100 000 so'mlik xarid natijasi: oxirgi xarid vaqti va 3 000 cashback partiyasi."""
+    user.last_purchase_at = at
+    await cashback_service.add_credit(
+        session, user_id=user.id, type_=CashbackTransaction.TYPE_EARN, amount=3_000, now=at, tz=TZ, business=RULES
     )
+    await session.commit()
 
 
 async def test_reengagement_once_per_stage(session_factory, session, make_user, freeze):
@@ -132,20 +130,45 @@ async def test_payment_reminder_to_all_admins_once_per_month(session_factory, se
     assert len(bot.sent) == 4
 
 
-async def test_expire_job(session_factory, session, make_user, freeze):
-    user = await make_user()
+async def test_expire_job(session_factory, session, linked_user, billz, freeze):
+    user = await linked_user(balance=3_000)
     await _buy(session, user, datetime(2026, 9, 1, 12, tzinfo=TZ))
     freeze(datetime(2026, 11, 30, 0, 5, tzinfo=TZ))
-    await jobs.expire_cashback_job(session_factory, TZ)
+    await jobs.expire_cashback_job(session_factory, TZ, billz)
+    assert billz.balances[user.billz_client_id] == 0
     async with session_factory() as s:
         rows = await users.list_all(s, datetime(2026, 11, 30, 1, tzinfo=TZ))
     assert [(r.user.id, r.balance) for r in rows] == [(user.id, 0)]
 
 
+async def test_sync_notices_sent_in_customer_language(session_factory, freeze):
+    bot = FakeBot()
+    report = SyncReport()
+    item = ItemData("Ko'ylak", 1, 150_000, 150_000)
+    report.notices.append(PurchaseNotice(1, 501, "ru", "SALE", 150_000, 0, 4_500, 150_000, [item], 4_500))
+    report.notices.append(PurchaseNotice(1, 501, "uz", "RETURN", 150_000, 4_500, 0, 0, [item], 0))
+    report.rewards.append(RewardNotice(2, 502, "en", "Malika", 30_000, 30_000))
+    await jobs.send_sync_notices(bot, session_factory, Translator(), report)
+    texts = dict(enumerate(t for _, t in bot.sent))
+    assert "Спасибо за покупку" in texts[0] and "4 500" in texts[0]
+    assert "Vozvrat" in texts[1]
+    assert "Malika" in texts[2] and "30 000" in texts[2]
+    assert [chat for chat, _ in bot.sent] == [501, 501, 502]
+
+
 def test_scheduler_jobs_and_times():
-    sched = jobs.setup_scheduler(FakeBot(), None, Translator(), TZ, RULES)
+    sched = jobs.setup_scheduler(FakeBot(), None, Translator(), TZ, RULES, FakeGateway(), sync_seconds=120)
     by_id = {job.id: job for job in sched.get_jobs()}
-    assert set(by_id) == {"expire_cashback", "birthday", "reengagement", "payment_reminder"}
+    assert set(by_id) == {
+        "billz_sync",
+        "billz_link",
+        "expire_cashback",
+        "billz_reconcile",
+        "birthday",
+        "reengagement",
+        "payment_reminder",
+    }
+    assert by_id["billz_sync"].trigger.interval.total_seconds() == 120
     fields = {f.name: str(f) for f in by_id["payment_reminder"].trigger.fields}
     assert fields["day"] == "25" and fields["hour"] == "10" and fields["minute"] == "0"
     expire = {f.name: str(f) for f in by_id["expire_cashback"].trigger.fields}

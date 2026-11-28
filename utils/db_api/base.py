@@ -44,6 +44,9 @@ def utcnow() -> datetime:
 
 
 def create_engine(database_url: str, echo: bool = False) -> AsyncEngine:
+    if database_url.startswith("sqlite"):
+        # Bitta fayl: bir vaqtda yozish bo'lsa, 30 soniyagacha kutadi ("database is locked" bo'lmasligi uchun)
+        return create_async_engine(database_url, echo=echo, connect_args={"timeout": 30})
     return create_async_engine(database_url, echo=echo, pool_pre_ping=True)
 
 

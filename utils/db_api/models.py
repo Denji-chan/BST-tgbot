@@ -23,7 +23,7 @@ from utils.db_api.base import Base, UTCDateTime, utcnow
 
 
 class User(Base):
-    """Mijoz. `id` mijozning botdagi ID raqami (kassada aytiladi)."""
+    """Mijoz. `id` mijozning botdagi ID raqami, `billz_client_id` Billz'dagi mijoz (UUID)."""
 
     __tablename__ = "users"
 
@@ -36,6 +36,8 @@ class User(Base):
     language: Mapped[str] = mapped_column(String(2), default="uz")
     referred_by_id: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
     is_blocked: Mapped[bool] = mapped_column(Boolean, default=False)
+    billz_client_id: Mapped[str | None] = mapped_column(String(36), unique=True, index=True, nullable=True)
+    billz_linked_at: Mapped[datetime | None] = mapped_column(UTCDateTime(), nullable=True)
     last_purchase_at: Mapped[datetime | None] = mapped_column(UTCDateTime(), nullable=True)
     registered_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=utcnow)
 
@@ -58,20 +60,31 @@ class Admin(Base):
 
 
 class Purchase(Base):
-    """Xarid. subtotal - discount = total; total - cashback_used = paid."""
+    """Billz'dagi chek (sotuv, vozvrat yoki almashtirish), faqat botga bog'langan mijozlarniki.
+
+    total - chek summasi (chegirmalardan keyin); cashback_used / cashback_earned - Billz yechgan
+    va qo'shgan cashback; paid - pul bilan to'langan qism.
+    """
 
     __tablename__ = "purchases"
 
+    TYPE_SALE = "SALE"
+    TYPE_RETURN = "RETURN"
+    TYPE_EXCHANGE = "EXCHANGE"
+
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
     user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
-    admin_telegram_id: Mapped[int] = mapped_column(BigInteger)
-    subtotal: Mapped[int] = mapped_column(BigInteger)  # mahsulotlar yig'indisi
-    birthday_discount: Mapped[int] = mapped_column(BigInteger, default=0)
-    total: Mapped[int] = mapped_column(BigInteger)  # chegirmadan keyingi xarid summasi
+    billz_order_id: Mapped[str] = mapped_column(String(64), unique=True)
+    billz_parent_order_id: Mapped[str | None] = mapped_column(String(64), nullable=True, index=True)
+    order_number: Mapped[str] = mapped_column(String(64), default="")
+    order_type: Mapped[str] = mapped_column(String(16))
+    total: Mapped[int] = mapped_column(BigInteger)
+    discount_percent: Mapped[int] = mapped_column(Integer, default=0)
     cashback_used: Mapped[int] = mapped_column(BigInteger, default=0)
-    paid: Mapped[int] = mapped_column(BigInteger)  # mijoz haqiqatda to'lagan pul
     cashback_earned: Mapped[int] = mapped_column(BigInteger, default=0)
-    created_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=utcnow, index=True)
+    paid: Mapped[int] = mapped_column(BigInteger, default=0)
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=utcnow, index=True)  # sotuv vaqti
+    synced_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=utcnow)
 
 
 class PurchaseItem(Base):
@@ -88,20 +101,29 @@ class PurchaseItem(Base):
 class CashbackTransaction(Base):
     """Cashback ledger'i. Balans = SUM(amount).
 
-    Musbat yozuvlar (earn, referral) "partiya": `remaining` va `expires_at` faqat ularda.
-    Manfiy yozuvlar (spend, expire) partiyalardan FIFO tartibida yechiladi.
+    Musbat yozuvlar "partiya": `remaining` va `expires_at` faqat ularda.
+    Manfiy yozuvlar partiyalardan FIFO tartibida yechiladi.
+    Billz'dagi balans shu ledger'dagi amaldagi partiyalar yig'indisiga teng bo'lishi kerak.
     """
 
     __tablename__ = "cashback_transactions"
 
-    TYPE_EARN = "earn"
-    TYPE_REFERRAL = "referral"
-    TYPE_SPEND = "spend"
-    TYPE_EXPIRE = "expire"
+    # musbat (partiya)
+    TYPE_EARN = "earn"  # Billz chekda qo'shgan cashback
+    TYPE_REFERRAL = "referral"  # bot bergan referal bonusi
+    TYPE_OPENING = "opening"  # mijoz botga ulanganda Billz'da bor bo'lgan balans
+    TYPE_RETURN_REFUND = "return_refund"  # vozvratda Billz qaytargan ishlatilgan cashback
+    TYPE_SYNC_PLUS = "sync_plus"  # Billz balansi bilan solishtirishdagi farq (+)
+    # manfiy
+    TYPE_SPEND = "spend"  # kassada ishlatilgan cashback
+    TYPE_EXPIRE = "expire"  # 90 kun o'tib kuygan
+    TYPE_RETURN_REVERSAL = "return_reversal"  # vozvratda Billz qaytarib olgan cashback
+    TYPE_REFERRAL_REVERSAL = "referral_reversal"  # vozvrat sababli referal bonusi qaytarib olindi
+    TYPE_SYNC_MINUS = "sync_minus"  # Billz balansi bilan solishtirishdagi farq (-)
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
     user_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
-    type: Mapped[str] = mapped_column(String(16))
+    type: Mapped[str] = mapped_column(String(24))
     amount: Mapped[int] = mapped_column(BigInteger)
     remaining: Mapped[int] = mapped_column(BigInteger, default=0)
     expires_at: Mapped[datetime | None] = mapped_column(UTCDateTime(), nullable=True)
@@ -117,6 +139,7 @@ class Referral(Base):
     STATUS_PENDING = "pending"
     STATUS_REWARDED = "rewarded"
     STATUS_REJECTED = "rejected"
+    STATUS_REVERSED = "reversed"  # birinchi xarid vozvrat qilinib, chegaradan pastga tushdi
 
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
     referrer_id: Mapped[int] = mapped_column(ForeignKey("users.id", ondelete="CASCADE"), index=True)
@@ -192,3 +215,28 @@ class Broadcast(Base):
     blocked: Mapped[int] = mapped_column(Integer, default=0)
     created_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=utcnow)
     finished_at: Mapped[datetime | None] = mapped_column(UTCDateTime(), nullable=True)
+
+
+class BillzOrder(Base):
+    """Billz'dan ko'rilgan har bir chek bir marta qayta ishlanadi (botga tegishli bo'lmasa ham)."""
+
+    __tablename__ = "billz_orders"
+
+    STATUS_PROCESSED = "processed"  # botdagi mijozning cheki, yozildi
+    STATUS_SKIPPED = "skipped"  # mijozi botda yo'q yoki mijozsiz chek
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    billz_order_id: Mapped[str] = mapped_column(String(64), unique=True)
+    status: Mapped[str] = mapped_column(String(16))
+    user_id: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
+    processed_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=utcnow)
+
+
+class IntegrationState(Base):
+    """Kichik kalit-qiymat ombori: Billz tokenlari, oxirgi sinxronizatsiya sanasi."""
+
+    __tablename__ = "integration_state"
+
+    key: Mapped[str] = mapped_column(String(64), primary_key=True)
+    value: Mapped[str] = mapped_column(Text)
+    updated_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=utcnow)

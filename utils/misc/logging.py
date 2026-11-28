@@ -9,6 +9,7 @@ Bu modul aiogram'ga bog'liq emas.
 
 import logging
 import re
+import sys
 from datetime import datetime
 from logging.handlers import RotatingFileHandler
 from pathlib import Path
@@ -63,6 +64,13 @@ def setup_logging(
     tz: ZoneInfo | None = None,
     secrets: list[str] | None = None,
 ) -> None:
+    # Windows konsoli (cp1251/cp866) o'zbek va rus harflarida xato bermasligi uchun
+    for stream in (sys.stdout, sys.stderr):
+        if hasattr(stream, "reconfigure"):
+            try:
+                stream.reconfigure(encoding="utf-8", errors="replace")
+            except (ValueError, OSError):
+                pass
     formatter = TimezoneFormatter(LOG_FORMAT, DATE_FORMAT, tz or ZoneInfo("Asia/Tashkent"))
     sensitive = SensitiveDataFilter(secrets)
 

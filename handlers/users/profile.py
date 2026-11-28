@@ -7,7 +7,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from data.config import TIMEZONE
 from filters import IsRegistered
 from services.profile_service import get_profile
-from utils.db_api.models import User
+from utils.db_api.models import Purchase, User
 from utils.misc.formatting import esc, fmt_date, local_date, money
 from utils.misc.i18n import Translate, i18n
 from utils.misc.throttling import rate_limit
@@ -29,7 +29,7 @@ async def show_profile(message: Message, session: AsyncSession, t: Translate, us
     if profile.last_purchases:
         lines = [
             t(
-                "profile.purchase_line",
+                "profile.return_line" if p.order_type == Purchase.TYPE_RETURN else "profile.purchase_line",
                 date=fmt_date(local_date(p.created_at, TIMEZONE)),
                 total=money(p.total),
                 earned=money(p.cashback_earned),

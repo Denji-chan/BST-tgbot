@@ -13,12 +13,16 @@ from utils.db_api import models  # noqa: F401  (jadvallar metadata'ga yozilishi 
 from utils.db_api.base import Base
 
 config = context.config
-if config.config_file_name is not None:
+# Bot ichidan chaqirilganda (utils/db_api/migrate.py) botning log sozlamasi saqlanadi
+if config.config_file_name is not None and config.attributes.get("configure_logger", True):
     fileConfig(config.config_file_name)
 
-env = Env()
-env.read_env()
-config.set_main_option("sqlalchemy.url", env.str("DATABASE_URL"))
+database_url = config.attributes.get("database_url")
+if not database_url:
+    env = Env()
+    env.read_env()
+    database_url = env.str("DATABASE_URL", "sqlite+aiosqlite:///bestshop.db")
+config.set_main_option("sqlalchemy.url", database_url)
 
 target_metadata = Base.metadata
 
@@ -28,6 +32,7 @@ def run_migrations_offline() -> None:
         url=config.get_main_option("sqlalchemy.url"),
         target_metadata=target_metadata,
         literal_binds=True,
+        render_as_batch=config.get_main_option("sqlalchemy.url").startswith("sqlite"),
         dialect_opts={"paramstyle": "named"},
     )
     with context.begin_transaction():
@@ -35,7 +40,12 @@ def run_migrations_offline() -> None:
 
 
 def do_run_migrations(connection: Connection) -> None:
-    context.configure(connection=connection, target_metadata=target_metadata)
+    # SQLite ustunlarni o'zgartirishni "batch" rejimida qiladi (keyingi migratsiyalar uchun)
+    context.configure(
+        connection=connection,
+        target_metadata=target_metadata,
+        render_as_batch=connection.dialect.name == "sqlite",
+    )
     with context.begin_transaction():
         context.run_migrations()
 

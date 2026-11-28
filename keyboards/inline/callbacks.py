@@ -15,10 +15,6 @@ class RegistrationCb(CallbackData, prefix="reg"):
     action: str  # ok | restart
 
 
-class PurchaseCb(CallbackData, prefix="buy"):
-    action: str  # use | skip | confirm | cancel
-
-
 class StatsCb(CallbackData, prefix="stats"):
     period: str  # today | d7 | d30 | all
 

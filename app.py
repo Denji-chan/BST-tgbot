@@ -6,20 +6,35 @@ aiogram 2 shablonidagi `executor.start_polling` o'rniga aiogram 3 uslubi:
 
 import asyncio
 import logging
+import os
+from pathlib import Path
 
-from aiogram import Bot
+# bestshop.db va logs har doim loyiha papkasida bo'lsin, qayerdan ishga tushirilmasin
+os.chdir(Path(__file__).resolve().parent)
 
-from data.config import DEVELOPER_ID, RULES, TIMEZONE, settings
-from handlers import setup_routers
-from loader import bot, dp, engine, i18n, session_factory
-from middlewares import setup_middlewares
-from utils.db_api.repositories import admins
-from utils.misc.logging import setup_logging
-from utils.notify_admins import on_startup_notify
-from utils.scheduler import setup_scheduler
-from utils.set_bot_commands import set_default_commands
+from aiogram import Bot  # noqa: E402
 
-scheduler = setup_scheduler(bot, session_factory, i18n, TIMEZONE, RULES)
+from data.config import DEVELOPER_ID, RULES, TIMEZONE, settings  # noqa: E402
+from handlers import setup_routers  # noqa: E402
+from loader import billz, billz_shop_ids, bot, close_billz, dp, engine, i18n, session_factory  # noqa: E402
+from middlewares import setup_middlewares  # noqa: E402
+from utils.db_api.migrate import upgrade_database  # noqa: E402
+from utils.db_api.repositories import admins  # noqa: E402
+from utils.misc.logging import setup_logging  # noqa: E402
+from utils.notify_admins import on_startup_notify  # noqa: E402
+from utils.scheduler import setup_scheduler  # noqa: E402
+from utils.set_bot_commands import set_default_commands  # noqa: E402
+
+scheduler = setup_scheduler(
+    bot,
+    session_factory,
+    i18n,
+    TIMEZONE,
+    RULES,
+    billz,
+    sync_seconds=settings.billz_sync_seconds,
+    shop_ids=billz_shop_ids,
+)
 
 
 async def on_startup(bot: Bot) -> None:
@@ -32,6 +47,8 @@ async def on_startup(bot: Bot) -> None:
     dp["bot_username"] = me.username
     await set_default_commands(bot, i18n)
     await on_startup_notify(bot, i18n)
+    if settings.billz_read_only:
+        logging.warning("Billz READ_ONLY rejimi yoqilgan: Billz'ga hech narsa yozilmaydi (.env: BILLZ_READ_ONLY)")
     scheduler.start()
     logging.info("Scheduler ishga tushdi: %s ta vazifa", len(scheduler.get_jobs()))
 
@@ -39,6 +56,7 @@ async def on_startup(bot: Bot) -> None:
 async def on_shutdown() -> None:
     if scheduler.running:
         scheduler.shutdown(wait=False)
+    await close_billz()
     await engine.dispose()
 
 
@@ -47,10 +65,11 @@ async def main() -> None:
         level=settings.log_level,
         log_dir=settings.log_dir,
         tz=settings.timezone,
-        secrets=[settings.bot_token],
+        secrets=[settings.bot_token, settings.billz_secret_token],
     )
 
     dp["session_factory"] = session_factory
+    dp["billz"] = billz
     setup_middlewares(dp, session_factory, i18n)
     dp.include_router(setup_routers())
     dp.startup.register(on_startup)
@@ -66,6 +85,8 @@ async def main() -> None:
 
 
 if __name__ == "__main__":
+    # Jadvallar yo'q bo'lsa yaratiladi, yangi migratsiyalar qo'llanadi
+    upgrade_database(settings.database_url)
     try:
         asyncio.run(main())
     except (KeyboardInterrupt, SystemExit):

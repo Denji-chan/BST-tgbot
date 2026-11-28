@@ -8,90 +8,17 @@ from services.cashback import (
     Lot,
     active_balance,
     allocate_fifo,
-    calculate_purchase,
-    earned_for,
     expires_at_for,
-    max_usable,
     nearest_expiry,
     select_expired,
 )
-from services.rules import BusinessRules
 
 TZ = ZoneInfo("Asia/Tashkent")
-RULES = BusinessRules()
 UTC = UTC
 
 
 def dt(y, m, d, h=12):
     return datetime(y, m, d, h, tzinfo=TZ)
-
-
-# --- 3% va yaxlitlash ---
-
-
-@pytest.mark.parametrize("paid, expected", [(100_000, 3000), (123_456, 3703), (99, 2), (33, 0), (0, 0)])
-def test_earned_is_3_percent_rounded_down(paid, expected):
-    assert earned_for(paid, RULES) == expected
-
-
-# --- 50% chegara ---
-
-
-def test_max_usable_limited_by_half_of_total():
-    assert max_usable(total=100_000, balance=80_000, rules=RULES) == 50_000
-
-
-def test_max_usable_limited_by_balance():
-    assert max_usable(total=100_000, balance=12_000, rules=RULES) == 12_000
-
-
-def test_max_usable_respects_config():
-    assert max_usable(total=100_000, balance=80_000, rules=BusinessRules(cashback_max_use_percent=30)) == 30_000
-    assert max_usable(total=100_000, balance=80_000, rules=BusinessRules(cashback_max_use_percent=0)) == 0
-
-
-def test_max_usable_rounds_down():
-    assert max_usable(total=99_999, balance=10**9, rules=RULES) == 49_999
-
-
-# --- To'liq hisob ---
-
-
-def test_purchase_without_cashback():
-    calc = calculate_purchase(250_000, balance=20_000, use_cashback=False, birthday_applies=False, rules=RULES)
-    assert calc.total == 250_000
-    assert calc.cashback_available == 20_000
-    assert calc.cashback_used == 0
-    assert calc.paid == 250_000
-    assert calc.cashback_earned == 7_500
-
-
-def test_purchase_with_cashback_earns_on_paid_only():
-    calc = calculate_purchase(250_000, balance=5_000, use_cashback=True, birthday_applies=False, rules=RULES)
-    assert calc.cashback_used == 5_000
-    assert calc.paid == 245_000
-    assert calc.cashback_earned == 7_350
-
-
-def test_birthday_discount_first_then_cashback():
-    # 400 000 -> 10% -> 360 000; cashback 50% chegarasi 180 000, balans 200 000 -> 180 000
-    calc = calculate_purchase(400_000, balance=200_000, use_cashback=True, birthday_applies=True, rules=RULES)
-    assert calc.birthday_discount == 40_000
-    assert calc.total == 360_000
-    assert calc.cashback_used == 180_000
-    assert calc.paid == 180_000
-    assert calc.cashback_earned == 5_400
-
-
-def test_birthday_discount_rounds_down():
-    calc = calculate_purchase(99_995, balance=0, use_cashback=False, birthday_applies=True, rules=RULES)
-    assert calc.birthday_discount == 9_999
-    assert calc.total == 89_996
-
-
-def test_invalid_subtotal():
-    with pytest.raises(ValueError):
-        calculate_purchase(0, balance=0, use_cashback=False, birthday_applies=False, rules=RULES)
 
 
 # --- 90 kun ---

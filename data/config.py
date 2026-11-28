@@ -28,4 +28,4 @@ DEVELOPER_ID: int = settings.developer_id
 DATABASE_URL: str = settings.database_url
 TIMEZONE = settings.timezone
 
-RULES = BusinessRules(cashback_max_use_percent=settings.cashback_max_use_percent)
+RULES = BusinessRules()

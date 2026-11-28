@@ -1,32 +1,23 @@
 # PROGRESS
 
-Ish uzilib qolsa, birinchi belgilanmagan taskdan davom etiladi.
-Git ishlatilmadi (DECISIONS.md, 2-band), har bir task shu yerda belgilandi.
+Ish uzilib qolsa, birinchi belgilanmagan taskdan davom etiladi. Git ishlatilmaydi (DECISIONS.md, 32-band).
 
-- [x] 1. Shablonni aiogram 3 ga o'tkazish, requirements.txt, .env.dist
-- [x] 2. Baza modellari va Alembic migratsiyasi
-- [x] 3. i18n va middleware'lar
-- [x] 4. Ro'yxatdan o'tish
-- [x] 5. Asosiy menyu va Profil
-- [x] 6. Cashback service va testlari
-- [x] 7. Admin: xarid kiritish va mijozga xabar
-- [x] 8. Referal tizimi va testlari
-- [x] 9. Tug'ilgan kun chegirmasi va testlari
-- [x] 10. Support
-- [x] 11. Sozlamalar
-- [x] 12. Admin: statistika, ro'yxat, Excel
-- [x] 13. Admin: matnlarni tahrirlash
-- [x] 14. Rassilka
-- [x] 15. Scheduler vazifalari va testlari
-- [x] 16. Developer: adminlarni boshqarish
-- [x] 17. Docker, docker-compose
-- [x] 18. Yakuniy tekshiruv
+## 1-bosqich: asosiy bot (bajarildi)
 
-## Yakuniy tekshiruv natijasi (ishlab chiqish muhitida)
+- [x] 1–18. Shablonni aiogram 3 ga o'tkazish, baza, i18n, ro'yxatdan o'tish, profil, cashback, referal,
+      tug'ilgan kun, support, sozlamalar, statistika, matnlar, rassilka, scheduler, adminlar, yakuniy tekshiruv
 
-- `ruff check .` — xato yo'q
-- `flake8 .` — xato yo'q
-- `pytest` — 173 ta test o'tdi. 13 ta test fayli o'tkazib yuborildi: muhitda aiogram, SQLAlchemy va aiosqlite o'rnatib bo'lmadi (tarmoq o'chiq).
-- `docker compose config` — konfiguratsiya to'g'ri
+## 2-bosqich: Billz integratsiyasi va Docker'siz ishga tushirish
 
-O'tkazib yuborilgan testlarni `pip install -r requirements-dev.txt && pytest` bilan ishga tushiring. Ular baza, migratsiya, xarid, referal, tug'ilgan kun, scheduler, barcha modullar importi va routerlar ulanishini tekshiradi.
+- [x] B1. Billz API klienti: kirish, tokenlarni bazada saqlash, tezlik chegarasi, xatolar, READ_ONLY
+- [x] B2. Baza sxemasi: users.billz_client_id, purchases (Billz chekidan), billz_orders, integration_state; SQLite
+- [x] B3. Sinxronizatsiya: mijozni bog'lash, cheklar, referal, tug'ilgan kun belgisi, kuyish, tungi solishtirish
+- [x] B4. Qo'lda xarid kiritish va 50% chegara olib tashlandi
+- [x] B5. scripts/billz_check.py (faqat o'qish), boshqaruv.py (Windows/Linux uchun o'rnatish va ishga tushirish), systemd xizmati, zaxira nusxa skripti
+- [x] B6. README, DECISIONS, IDEAS yangilandi; testlar, ruff, flake8
+
+## Keyingi qadam (sizdan)
+
+- [ ] Yangi Billz kalitini yaratish (eskisini o'chirish), `.env` ga yozish
+- [ ] `python boshqaruv.py tekshirish` natijasini (`billz_check_natija.txt`) dasturchiga yuborish
+- [ ] `BILLZ_READ_ONLY=true` bilan 1–2 kun sinash, keyin `false`

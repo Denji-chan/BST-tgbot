@@ -1,13 +1,16 @@
-"""Do'konning biznes qoidalari bir joyda. Pul butun so'mda."""
+"""Do'konning bot bajaradigan biznes qoidalari bir joyda. Pul butun so'mda.
+
+Cashback qo'shish (3%) va kassada ishlatish Billz'da bo'ladi. Bu yerdagi `cashback_percent`
+faqat mijozga ko'rsatiladigan matnlar uchun.
+"""
 
 from dataclasses import dataclass
 
 
 @dataclass(frozen=True)
 class BusinessRules:
-    cashback_percent: int = 3  # to'langan pulning necha foizi cashback
-    cashback_max_use_percent: int = 50  # xaridning necha foizini cashback bilan to'lash mumkin (.env)
-    cashback_lifetime_days: int = 90  # cashback necha kun amal qiladi
+    cashback_percent: int = 3  # Billz sozlamasi bilan bir xil bo'lishi kerak (faqat matnda)
+    cashback_lifetime_days: int = 90  # cashback necha kun amal qiladi (kuydirishni bot bajaradi)
     birthday_discount_percent: int = 10
     birthday_extra_days: int = 3  # tug'ilgan kundan keyin yana necha kun amal qiladi
     referral_bonus: int = 30_000

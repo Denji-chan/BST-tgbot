@@ -3,7 +3,9 @@ environs>=11,<15
 # Windows'da Asia/Tashkent vaqt zonasi bazasi uchun kerak
 tzdata>=2024.1
 SQLAlchemy>=2.0.30,<2.1
-asyncpg>=0.29
+# SQLite (Windows kompyuter uchun standart baza)
+aiosqlite>=0.20
+# PostgreSQL kerak bo'lsa (serverda): pip install -r requirements-postgres.txt
 alembic>=1.13
 APScheduler>=3.10,<4
 openpyxl>=3.1

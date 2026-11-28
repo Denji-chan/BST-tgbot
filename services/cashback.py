@@ -1,19 +1,13 @@
-"""Cashback qoidalari (sof funksiyalar, bazaga bog'liq emas). Pul butun so'mda, float yo'q.
+"""Cashback partiyalari qoidalari (sof funksiyalar, bazaga bog'liq emas). Pul butun so'mda.
 
-Hisob tartibi:
-    subtotal (mahsulotlar)
-    - tug'ilgan kun chegirmasi (10%, pastga yaxlitlanadi)
-    = total (xarid summasi)
-    - ishlatilgan cashback (balans va total'ning 50% i bilan cheklangan)
-    = paid (mijoz haqiqatda to'lagan pul)
-    cashback_earned = paid * 3% (pastga yaxlitlanadi)
+Cashbackni qo'shish (3%) va kassada ishlatish Billz'da bo'ladi. Bot Billz natijasini ledger'ga
+partiyalar ko'rinishida yozadi: ishlatilgan summa eng eski partiyadan yechiladi (FIFO),
+90 kun o'tgan partiya qoldig'i kuyadi.
 """
 
 from dataclasses import dataclass
 from datetime import UTC, date, datetime, time, timedelta
 from zoneinfo import ZoneInfo
-
-from services.rules import BusinessRules
 
 
 class InsufficientCashback(Exception):
@@ -27,59 +21,6 @@ class Lot:
     id: int
     remaining: int
     expires_at: datetime
-
-
-@dataclass(frozen=True)
-class PurchaseCalculation:
-    subtotal: int
-    birthday_discount: int
-    total: int
-    cashback_available: int  # shu xaridda ishlatish mumkin bo'lgan eng ko'p summa
-    cashback_used: int
-    paid: int
-    cashback_earned: int
-
-
-def percent_of(amount: int, percent: int) -> int:
-    """Butun sonli foiz, pastga yaxlitlab."""
-    return amount * percent // 100
-
-
-def birthday_discount(subtotal: int, rules: BusinessRules) -> int:
-    return percent_of(subtotal, rules.birthday_discount_percent)
-
-
-def max_usable(total: int, balance: int, rules: BusinessRules) -> int:
-    return max(0, min(balance, percent_of(total, rules.cashback_max_use_percent)))
-
-
-def earned_for(paid: int, rules: BusinessRules) -> int:
-    return percent_of(paid, rules.cashback_percent)
-
-
-def calculate_purchase(
-    subtotal: int,
-    balance: int,
-    use_cashback: bool,
-    birthday_applies: bool,
-    rules: BusinessRules,
-) -> PurchaseCalculation:
-    if subtotal <= 0:
-        raise ValueError("Xarid summasi musbat bo'lishi kerak")
-    discount = birthday_discount(subtotal, rules) if birthday_applies else 0
-    total = subtotal - discount
-    available = max_usable(total, balance, rules)
-    used = available if use_cashback else 0
-    paid = total - used
-    return PurchaseCalculation(
-        subtotal=subtotal,
-        birthday_discount=discount,
-        total=total,
-        cashback_available=available,
-        cashback_used=used,
-        paid=paid,
-        cashback_earned=earned_for(paid, rules),
-    )
 
 
 def expires_at_for(earned_at: datetime, tz: ZoneInfo, lifetime_days: int) -> datetime:

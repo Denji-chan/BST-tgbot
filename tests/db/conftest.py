@@ -4,7 +4,7 @@ Kerakli paketlar (sqlalchemy, aiosqlite, pytest-asyncio) o'rnatilmagan bo'lsa,
 bu papkadagi testlar avtomatik o'tkazib yuboriladi.
 """
 
-from datetime import UTC, date, datetime
+from datetime import UTC, date, datetime, timedelta
 
 import pytest
 
@@ -59,6 +59,27 @@ if HAS_DB_DEPS:
             }
             data.update(overrides)
             user = await users.create(session, **data)
+            await session.commit()
+            return user
+
+        return _make
+
+    @pytest.fixture
+    def billz():
+        from tests.db.billz_fake import FakeGateway
+
+        return FakeGateway()
+
+    @pytest_asyncio.fixture
+    async def linked_user(session, make_user, billz):
+        """Billz'ga bog'langan mijoz (bog'langan vaqt: NOW dan 30 kun oldin)."""
+
+        async def _make(balance: int = 0, linked_at: datetime | None = None, **overrides):
+            user = await make_user(**overrides)
+            client_id = f"cl-{user.id}"
+            billz.add_client(client_id, user.phone, balance=balance, chat_id=str(user.telegram_id))
+            user.billz_client_id = client_id
+            user.billz_linked_at = linked_at or NOW - timedelta(days=30)
             await session.commit()
             return user
 

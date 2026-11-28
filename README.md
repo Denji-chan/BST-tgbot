@@ -1,152 +1,150 @@
 # BEST SHOP TREND bot
 
-Nukusdagi BEST SHOP TREND qizlar kiyim do'koni uchun Telegram bot: mijozlar bazasi va cashback tizimi.
+Nukusdagi BEST SHOP TREND do'koni uchun Telegram bot. U mijozlar bazasini yig'adi va Billz kassasi bilan ishlaydigan cashback tizimini yuritadi.
 
-**Mijozlar uchun:** ro'yxatdan o'tish (til, ism, familiya, kontakt, tug'ilgan kun), har xariddan 3% cashback, 90 kunlik muddat, referal havola (30 000 so'm bonus), tug'ilgan kunda 10% chegirma, profil, support, tilni almashtirish (o'zbek, rus, ingliz).
+**Qanday ishlaydi:**
+- Mijoz botda ro'yxatdan o'tadi. Bot uni telefon raqami bo'yicha Billz'dagi mijozga bog'laydi yoki Billz'da yangi mijoz yaratadi.
+- Kassada xarid odatdagidek Billz'da o'tadi. Cashbackni Billz o'zi qo'shadi va ishlatadi.
+- Bot har 2 daqiqada Billz'dan yangi cheklarni oladi va mijozga chek yuboradi: mahsulotlar, summa, ishlatilgan va qo'shilgan cashback, balans.
+- Billz qila olmaydigan ishlarni bot bajaradi:
+  - 90 kundan keyin cashbackni kuydiradi;
+  - referal bonusini beradi (30 000 so'm);
+  - tug'ilgan kunda tabrik yuboradi;
+  - 60/90/120 kun kelmagan mijozlarga xabar yuboradi.
+  Kerak bo'lganda Billz balansini o'zi o'zgartiradi.
 
-**Adminlar uchun:** xarid kiritish, statistika, mijozlar ro'yxati va Excel, avtomatik matnlarni tahrirlash, rassilka. Developer adminlarni qo'shadi va o'chiradi.
-
-Arxitektura "mukammal bot" shabloni asosida qurilgan va aiogram 3 ga o'tkazilgan.
+Docker kerak emas. Bot Windows kompyuterda ham, Linux serverda ham ishlaydi.
 
 ---
 
-## 1. Bot tokenini olish (BotFather)
+## 1. Kerakli narsalar
 
-1. Telegram'da [@BotFather](https://t.me/BotFather) ni oching va `/newbot` yozing.
-2. Botga nom bering (masalan, `BEST SHOP TREND`), keyin `bot` bilan tugaydigan username (masalan, `bestshop_trend_bot`).
-3. BotFather bergan tokenni nusxalang. U `123456789:AA...` ko'rinishida bo'ladi. **Tokenni hech kimga bermang.**
-4. O'zingizning Telegram ID raqamingizni bilish uchun [@userinfobot](https://t.me/userinfobot) ga yozing. Bu raqam `DEVELOPER_ID` bo'ladi.
+1. **Python 3.12.** [python.org](https://www.python.org/downloads/) dan yuklab oling. O'rnatishda **"Add python.exe to PATH"** ni belgilang.
+2. **Bot tokeni.** [@BotFather](https://t.me/BotFather) da `/newbot` yozing, nom va username bering, tokenni nusxalang.
+3. **Telegram ID'ingiz.** Uni [@userinfobot](https://t.me/userinfobot) dan bilib olasiz. Bu raqam `DEVELOPER_ID` bo'ladi.
+4. **Billz integratsiya kaliti.** Billz'da: **Настройки → Настройки компании → Ключи интеграции**.
+   - Kalitda quyidagilarga ruxsat bo'lishi kerak: mijozlarni ko'rish, yaratish va o'zgartirish; cashback balansi; hisobotlar (tranzaksiyalar); cheklarni ko'rish.
+   - **Kalitni hech kimga yubormang va chatga yozmang.** U faqat `.env` faylida turadi.
+5. **Billz'dagi cashback sozlamasi.** Billz'ning sodiqlik dasturida 3% cashback yoqilgan bo'lishi kerak. **Cashback muddati (kuyishi) esa o'chirilgan bo'lishi kerak**, chunki 90 kunlik kuyishni bot bajaradi. Ikkalasi ham kuydirsa, cashback ikki marta kuyadi.
 
-## 2. `.env` faylini to'ldirish
+## 2. Windows kompyuterda ishga tushirish
 
-```bash
-cp .env.dist .env        # Windows: copy .env.dist .env
+Loyiha papkasini oching, manzil qatoriga `cmd` yozib Enter bosing va quyidagilarni bajaring.
+
+**Bir marta (o'rnatish):**
+
 ```
-
-`.env` ichida:
-
-| O'zgaruvchi | Majburiy | Izoh |
-| --- | --- | --- |
-| `BOT_TOKEN` | ha | BotFather bergan token |
-| `DEVELOPER_ID` | ha | Bosh admin (Developer) Telegram ID'si |
-| `DATABASE_URL` | ha | Docker'siz ishga tushirish uchun: `postgresql+asyncpg://user:parol@localhost:5432/bestshop` |
-| `POSTGRES_USER`, `POSTGRES_PASSWORD`, `POSTGRES_DB` | Docker uchun | PostgreSQL konteyneri foydalanuvchisi, paroli va bazasi |
-| `TIMEZONE` | yo'q | Standart: `Asia/Tashkent` |
-| `CASHBACK_MAX_USE_PERCENT` | yo'q | Xarid summasining necha foizini cashback bilan to'lash mumkin. Standart: `50` |
-| `LOG_LEVEL` | yo'q | Standart: `INFO` |
-| `LOG_DIR` | yo'q | Standart: `logs` |
-
-`POSTGRES_PASSWORD` ga murakkab parol yozing. `.env` faylini git'ga qo'shmang, u `.gitignore` da turibdi.
-
-## 3. Docker bilan ishga tushirish (tavsiya etiladi)
-
-Serverda Docker va Docker Compose o'rnatilgan bo'lishi kerak.
-
-```bash
-docker compose up -d --build
-```
-
-Bu buyruq ikkita konteynerni ishga tushiradi: `db` (PostgreSQL 16) va `bot`. Bot har ishga tushganda avval migratsiyalarni o'zi bajaradi (`alembic upgrade head`), keyin polling'ni boshlaydi.
-
-Foydali buyruqlar:
-
-```bash
-docker compose logs -f bot         # loglarni ko'rish
-docker compose restart bot         # botni qayta ishga tushirish
-docker compose pull && docker compose up -d --build   # yangilash
-docker compose down                # to'xtatish (ma'lumotlar saqlanib qoladi)
-```
-
-Baza ma'lumotlari `pgdata` volume'ida saqlanadi, loglar esa `./logs` papkasida. Baza porti tashqariga ochilmaydi.
-
-## 4. Migratsiya
-
-Docker'da migratsiya avtomatik bajariladi. Qo'lda bajarish uchun:
-
-```bash
-# Docker ichida
-docker compose run --rm bot alembic upgrade head
-
-# Docker'siz
-alembic upgrade head
-```
-
-Migratsiya `.env` dagi `DATABASE_URL` dan foydalanadi.
-
-## 5. Docker'siz ishga tushirish
-
-Python 3.12 va PostgreSQL kerak.
-
-```bash
-python3.12 -m venv .venv
-source .venv/bin/activate          # Windows: .venv\Scripts\activate
 pip install -r requirements.txt
+copy .env.dist .env
+notepad .env
+```
 
-# PostgreSQL'da baza va foydalanuvchi yarating, .env dagi DATABASE_URL ni moslang
-alembic upgrade head
+`.env` ichida kamida shularni to'ldiring va saqlang:
+
+```
+BOT_TOKEN=...
+DEVELOPER_ID=...
+BILLZ_SECRET_TOKEN=...
+BILLZ_READ_ONLY=true
+```
+
+**Billz'ni tekshirish (faqat o'qiydi):**
+
+```
+python -m scripts.billz_check --phone 901234567
+```
+
+**Botni ishga tushirish:**
+
+```
 python app.py
 ```
 
-## 6. Birinchi admin
+- Baza (`bestshop.db`, SQLite) va uning jadvallari ishga tushishda avtomatik yaratiladi, `alembic` ni qo'lda bajarish shart emas.
+- Bot faqat kompyuter yoniq va qora oyna ochiq turganda ishlaydi. To'xtatish uchun **Ctrl+C** bosing.
+- Xohlasangiz, hammasini menyu orqali bajaradigan `python boshqaruv.py` ham bor. U alohida virtual muhit (`.venv`) yaratadi va `.env` ni savol-javob bilan to'ldiradi.
 
-- **Developer** `.env` dagi `DEVELOPER_ID` bo'yicha avtomatik tanilib qoladi. Botga `/start` yozing: ro'yxatdan o'tish o'rniga admin paneli ochiladi. Bot ishga tushganda Developer'ga "Bot ishga tushdi" xabari ham keladi.
-- **Boshqa adminlar:** admin panelida **🛡 Adminlar → ➕ Admin qo'shish** ni bosing va yangi adminning Telegram ID raqamini yozing (yoki uning xabarini forward qiling). Yangi admin botga `/start` yoki `/admin` yozsa, panel ochiladi.
-- Adminni o'chirish ham shu bo'limda. Developer'ni o'chirib bo'lmaydi.
+## 3. Birinchi ishga tushirish tartibi (muhim)
 
-## 7. Testlar va tekshiruv
+1. `.env` da `BILLZ_READ_ONLY=true` qoldiring va `python -m scripts.billz_check --phone <Billz'dagi mijoz telefoni>` ni bajaring.
+   - Yaratilgan `billz_check_natija.txt` faylini dasturchiga yuboring. Unda kalit va tokenlar yo'q.
+   - Bu tekshiruv Billz hujjatida aniq yozilmagan joylarni aniqlaydi: cashback maydonlari, mijoz ID'lari.
+2. `python app.py` bilan botni ishga tushiring.
+   - `BILLZ_READ_ONLY=true` paytida bot Billz'dan cheklarni oladi va mijozlarga chek yuboradi, lekin Billz'ga hech narsa yozmaydi.
+   - Shu holatda 1–2 kun sinab ko'ring: ro'yxatdan o'ting, kassada xarid qiling, botga chek kelishini tekshiring.
+3. Hammasi to'g'ri bo'lsa, `.env` da `BILLZ_READ_ONLY=false` qiling va botni qayta ishga tushiring. Shundan keyin bot:
+   - yangi mijozlarni Billz'da yaratadi;
+   - referal bonusini va kuygan cashbackni Billz balansiga yozadi.
+
+   Sinov paytida yig'ilgan o'zgarishlar ham shu paytda yuboriladi.
+
+## 4. Serverda ishga tushirish (Linux, Docker'siz)
 
 ```bash
-pip install -r requirements-dev.txt
-pytest                 # barcha testlar (baza testlari SQLite xotirada ishlaydi)
-ruff check .           # kod sifati
-flake8 .
+sudo apt install python3.12 python3.12-venv sqlite3
+sudo useradd -m bestshop
+sudo mkdir -p /opt/bestshop_bot && sudo chown bestshop /opt/bestshop_bot
+# loyiha fayllarini /opt/bestshop_bot ga ko'chiring (Windows'dagi .env va bestshop.db bilan birga)
+
+cd /opt/bestshop_bot
+python3.12 -m venv .venv
+.venv/bin/pip install -r requirements.txt   # PostgreSQL uchun: requirements-postgres.txt
+
+sudo cp deploy/bestshop-bot.service /etc/systemd/system/
+sudo systemctl daemon-reload
+sudo systemctl enable --now bestshop-bot
+sudo journalctl -u bestshop-bot -f      # loglar
 ```
 
-Kerakli paketlar o'rnatilmagan bo'lsa, baza va aiogram'ga bog'liq testlar avtomatik o'tkazib yuboriladi (`skipped`). To'liq tekshiruv uchun `requirements-dev.txt` ni o'rnating.
+**Muhim:**
+- Bot bir vaqtda faqat **bitta joyda** ishlashi kerak. Serverga o'tganda Windows'dagi botni to'xtating.
+- Windows'dagi `bestshop.db` faylini serverga ko'chirsangiz, barcha ma'lumotlar saqlanib qoladi.
+- **Zaxira nusxa:** `deploy/backup.sh` ni cron'ga qo'shing (fayl ichida misol bor).
+- **PostgreSQL (ixtiyoriy):** `pip install -r requirements-postgres.txt` qiling va `.env` da `DATABASE_URL=postgresql+asyncpg://...` yozing. Jadvallar ishga tushishda yaratiladi.
 
-## 8. Avtomatik vazifalar (Asia/Tashkent)
+## 5. Birinchi admin
+
+- **Developer** `.env` dagi `DEVELOPER_ID` bo'yicha tanib olinadi. Botga `/start` yozsangiz, admin paneli ochiladi.
+- **Boshqa adminlar:** **🛡 Adminlar → ➕ Admin qo'shish** ni bosing va yangi adminning Telegram ID raqamini yozing.
+
+## 6. Avtomatik vazifalar (Asia/Tashkent)
 
 | Vaqt | Vazifa |
 | --- | --- |
-| Har kuni 00:05 | Muddati o'tgan cashback kuyadi |
-| Har kuni 10:00 | Tug'ilgan kuni bo'lgan mijozlarga tabrik va chegirma haqida xabar |
-| Har kuni 20:00 | 60, 90 va 120 kun kelmagan mijozlarga xabar (har bir bosqich bir marta) |
-| Har oy 25-sana 10:00 | Barcha adminlarga oylik to'lov eslatmasi |
+| Har 2 daqiqada | Billz: yangi cheklar, mijozga chek, kutilayotgan balans o'zgarishlarini yuborish |
+| Har 10 daqiqada | Billz'ga hali bog'lanmagan mijozlarni bog'lash |
+| 00:05 | 90 kun o'tgan cashbackni kuydirish va Billz balansidan ayirish |
+| 03:00 | Billz balansi bilan bot hisobini solishtirish. Farq bo'lsa, Developer'ga hisobot |
+| 10:00 | Tug'ilgan kun tabriki |
+| 20:00 | 60/90/120 kun kelmagan mijozlarga xabar |
+| 25-sana 10:00 | Adminlarga oylik to'lov eslatmasi |
 
-## 9. Xarid kiritish formati
+Billz kaliti ishlamay qolsa yoki Billz bilan aloqa uzilsa, Developer'ga ogohlantirish keladi (6 soatda bir martadan ko'p emas).
 
-Admin mahsulotlarni har birini yangi qatordan yozadi:
+## 7. Testlar
 
-```
-Ko'ylak - 150000
-Shim - 2 x 120 000
-```
-
-Ajratuvchi sifatida `-`, `;` yoki `:` ishlatilishi mumkin. Narxda bo'sh joy bo'lishi mumkin.
-
-## 10. Tuzilma
-
-```
-app.py                  # ishga tushirish: asyncio.run(main())
-loader.py               # Bot, Dispatcher, baza ulanishi
-data/                   # config.py (.env), settings.py (tekshiruv)
-handlers/
-  users/                # start, profile, referral, support, settings, chat_member, help, fallback
-  admins/               # menu, purchase, stats, users_list, texts, broadcast, admins, support_reply
-  errors/  groups/  channels/
-keyboards/default/      # reply tugmalar
-keyboards/inline/       # inline tugmalar va callback ma'lumotlari
-states/                 # FSM: registration, purchase, broadcast, edit_text, support, admins
-filters/                # IsAdmin, IsDeveloper, IsRegistered
-middlewares/            # throttling, i18n (til), database (sessiya)
-services/               # biznes mantiq: cashback, referal, tug'ilgan kun, xarid, statistika, rassilka...
-utils/
-  db_api/               # SQLAlchemy modellari va repository'lar
-  misc/                 # i18n, logging, throttling, formatlash
-  scheduler.py          # APScheduler vazifalari
-locales/                # uz.json, ru.json, en.json
-migrations/             # Alembic
-tests/                  # pytest (tests/db - baza testlari)
+```bash
+pip install -r requirements-dev.txt
+pytest
+ruff check .
 ```
 
-Qabul qilingan qarorlar: [DECISIONS.md](DECISIONS.md). Keyingi g'oyalar: [IDEAS.md](IDEAS.md).
+## 8. Tuzilma
+
+```
+app.py, loader.py             # ishga tushirish
+data/                         # config.py (.env), settings.py (tekshiruv)
+handlers/users, handlers/admins, handlers/errors
+keyboards/, states/, filters/, middlewares/
+services/                     # biznes mantiq: billz_sync, cashback, referal, tug'ilgan kun, statistika...
+utils/billz_api/              # Billz API klienti (avtorizatsiya, tezlik chegarasi, javoblarni o'qish)
+utils/db_api/                 # SQLAlchemy modellari va repository'lar
+utils/scheduler.py            # rejalashtirilgan vazifalar
+scripts/billz_check.py        # Billz'ni faqat o'qib tekshirish
+locales/                      # uz, ru, en matnlari
+migrations/                   # Alembic
+deploy/                       # systemd xizmati va zaxira nusxa skripti
+boshqaruv.py                  # o'rnatish/tekshirish/ishga tushirish menyusi (ixtiyoriy)
+```
+
+Qarorlar: [DECISIONS.md](DECISIONS.md). G'oyalar: [IDEAS.md](IDEAS.md).

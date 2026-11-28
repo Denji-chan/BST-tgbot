@@ -8,7 +8,6 @@ pytest.importorskip("aiosqlite")
 pytest.importorskip("pytest_asyncio")
 
 from services import cashback_service  # noqa: E402
-from services.cashback import InsufficientCashback  # noqa: E402
 from services.profile_service import get_profile  # noqa: E402
 from services.rules import BusinessRules  # noqa: E402
 from utils.db_api.repositories import cashback  # noqa: E402
@@ -29,8 +28,9 @@ async def test_spend_fifo_and_ledger_invariant(session, make_user, now):
     await _credit(session, user, 10_000, now)
     await session.commit()
 
-    await cashback_service.spend(session, user_id=user.id, amount=8_000, now=now)
+    taken = await cashback_service.debit_available(session, user_id=user.id, type_="spend", amount=8_000, now=now)
     await session.commit()
+    assert taken == 8_000
 
     lots = await cashback.active_lots(session, user.id, now)
     assert [lot.remaining for lot in lots] == [5_000]  # eski partiya tugadi
@@ -38,15 +38,17 @@ async def test_spend_fifo_and_ledger_invariant(session, make_user, now):
     assert await cashback.ledger_sum(session, user.id) == 5_000
 
 
-async def test_spend_more_than_balance_fails(session, make_user, now):
+async def test_debit_more_than_balance_takes_only_available(session, make_user, now):
+    # Billz'da balans botdagidan ko'p bo'lib qolgan holat: bot bor qoldiqni yechadi, qolganini solishtirish tuzatadi
     user = await make_user()
-    user_id = user.id
     await _credit(session, user, 1_000, now)
     await session.commit()
-    with pytest.raises(InsufficientCashback):
-        await cashback_service.spend(session, user_id=user_id, amount=1_001, now=now)
-    await session.rollback()
-    assert await cashback.balance(session, user_id, now) == 1_000
+    taken = await cashback_service.debit_available(session, user_id=user.id, type_="spend", amount=1_500, now=now)
+    await session.commit()
+    assert taken == 1_000
+    assert await cashback.balance(session, user.id, now) == 0
+    assert await cashback.ledger_sum(session, user.id) == 0
+    assert await cashback_service.debit_available(session, user_id=user.id, type_="spend", amount=10, now=now) == 0
 
 
 async def test_zero_credit_is_not_written(session, make_user, now):
@@ -65,13 +67,14 @@ async def test_expire_after_90_days(session, make_user, now):
     await _credit(session, user, 4_000, now)
     await _credit(session, other, 1_000, now + timedelta(days=10))
     await session.commit()
-    await cashback_service.spend(session, user_id=user.id, amount=1_500, now=now)
+    await cashback_service.debit_available(session, user_id=user.id, type_="spend", amount=1_500, now=now)
     await session.commit()
 
     # 89-kun: hali kuymaydi
     assert await cashback_service.expire_due(session, now + timedelta(days=89)) == {}
     # 91-kun: qolgan 2 500 kuyadi, boshqa mijozniki tegmaydi
     burned = await cashback_service.expire_due(session, now + timedelta(days=91))
+    await session.commit()
     assert burned == {user.id: 2_500}
     assert await cashback.ledger_sum(session, user.id) == 0
     assert await cashback.ledger_sum(session, other.id) == 1_000

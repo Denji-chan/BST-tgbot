@@ -1,6 +1,6 @@
 """Barcha modullar xatosiz import bo'ladi va barcha routerlar ildiz routerga ulangan.
 
-aiogram, sqlalchemy va boshqa paketlar o'rnatilgan muhitda ishlaydi (masalan, Docker yoki venv).
+aiogram, sqlalchemy va boshqa paketlar o'rnatilgan muhitda ishlaydi (masalan, venv).
 """
 
 import importlib
@@ -12,13 +12,13 @@ import pytest
 
 pytest.importorskip("aiogram")
 pytest.importorskip("sqlalchemy")
-pytest.importorskip("asyncpg")
+pytest.importorskip("aiosqlite")
 pytest.importorskip("apscheduler")
 pytest.importorskip("environs")
 
 os.environ.setdefault("BOT_TOKEN", "123456789:AAH_test_token_abcdefghijklmnopqrstuv")
 os.environ.setdefault("DEVELOPER_ID", "1")
-os.environ.setdefault("DATABASE_URL", "postgresql+asyncpg://user:pass@localhost:5432/db")
+os.environ.setdefault("DATABASE_URL", "sqlite+aiosqlite:///:memory:")
 
 ROOT = Path(__file__).resolve().parents[1]
 PACKAGES = ["data", "filters", "handlers", "keyboards", "middlewares", "services", "states", "utils"]
@@ -57,7 +57,6 @@ def test_all_routers_connected():
         "channels",
         "admins",
         "admins.menu",
-        "admins.purchase",
         "admins.support_reply",
         "admins.stats",
         "admins.users_list",

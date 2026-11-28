@@ -1,4 +1,4 @@
-"""Boshlang'ich sxema: barcha jadvallar
+"""Boshlang'ich sxema: barcha jadvallar (Billz integratsiyasi bilan)
 
 Revision ID: 0001_initial
 Revises:
@@ -30,11 +30,14 @@ def upgrade() -> None:
         sa.Column("language", sa.String(2), nullable=False),
         sa.Column("referred_by_id", sa.Integer(), sa.ForeignKey("users.id", ondelete="SET NULL"), nullable=True),
         sa.Column("is_blocked", sa.Boolean(), nullable=False),
+        sa.Column("billz_client_id", sa.String(36), nullable=True),
+        sa.Column("billz_linked_at", TS, nullable=True),
         sa.Column("last_purchase_at", TS, nullable=True),
         sa.Column("registered_at", TS, nullable=False),
     )
     op.create_index("ix_users_telegram_id", "users", ["telegram_id"], unique=True)
     op.create_index("ix_users_phone", "users", ["phone"], unique=True)
+    op.create_index("ix_users_billz_client_id", "users", ["billz_client_id"], unique=True)
 
     op.create_table(
         "admins",
@@ -51,15 +54,20 @@ def upgrade() -> None:
         "purchases",
         sa.Column("id", sa.Integer(), primary_key=True),
         sa.Column("user_id", sa.Integer(), sa.ForeignKey("users.id", ondelete="CASCADE"), nullable=False),
-        sa.Column("admin_telegram_id", sa.BigInteger(), nullable=False),
-        sa.Column("subtotal", sa.BigInteger(), nullable=False),
-        sa.Column("birthday_discount", sa.BigInteger(), nullable=False),
+        sa.Column("billz_order_id", sa.String(64), nullable=False),
+        sa.Column("billz_parent_order_id", sa.String(64), nullable=True),
+        sa.Column("order_number", sa.String(64), nullable=False),
+        sa.Column("order_type", sa.String(16), nullable=False),
         sa.Column("total", sa.BigInteger(), nullable=False),
+        sa.Column("discount_percent", sa.Integer(), nullable=False),
         sa.Column("cashback_used", sa.BigInteger(), nullable=False),
-        sa.Column("paid", sa.BigInteger(), nullable=False),
         sa.Column("cashback_earned", sa.BigInteger(), nullable=False),
+        sa.Column("paid", sa.BigInteger(), nullable=False),
         sa.Column("created_at", TS, nullable=False),
+        sa.Column("synced_at", TS, nullable=False),
+        sa.UniqueConstraint("billz_order_id"),
     )
+    op.create_index("ix_purchases_billz_parent_order_id", "purchases", ["billz_parent_order_id"])
     op.create_index("ix_purchases_user_id", "purchases", ["user_id"])
     op.create_index("ix_purchases_created_at", "purchases", ["created_at"])
 
@@ -78,7 +86,7 @@ def upgrade() -> None:
         "cashback_transactions",
         sa.Column("id", sa.Integer(), primary_key=True),
         sa.Column("user_id", sa.Integer(), sa.ForeignKey("users.id", ondelete="CASCADE"), nullable=False),
-        sa.Column("type", sa.String(16), nullable=False),
+        sa.Column("type", sa.String(24), nullable=False),
         sa.Column("amount", sa.BigInteger(), nullable=False),
         sa.Column("remaining", sa.BigInteger(), nullable=False),
         sa.Column("expires_at", TS, nullable=True),
@@ -143,6 +151,23 @@ def upgrade() -> None:
     op.create_index("ix_support_messages_user_id", "support_messages", ["user_id"])
 
     op.create_table(
+        "billz_orders",
+        sa.Column("id", sa.Integer(), primary_key=True),
+        sa.Column("billz_order_id", sa.String(64), nullable=False),
+        sa.Column("status", sa.String(16), nullable=False),
+        sa.Column("user_id", sa.Integer(), sa.ForeignKey("users.id", ondelete="SET NULL"), nullable=True),
+        sa.Column("processed_at", TS, nullable=False),
+        sa.UniqueConstraint("billz_order_id"),
+    )
+
+    op.create_table(
+        "integration_state",
+        sa.Column("key", sa.String(64), primary_key=True),
+        sa.Column("value", sa.Text(), nullable=False),
+        sa.Column("updated_at", TS, nullable=False),
+    )
+
+    op.create_table(
         "broadcasts",
         sa.Column("id", sa.Integer(), primary_key=True),
         sa.Column("admin_telegram_id", sa.BigInteger(), nullable=False),
@@ -160,6 +185,8 @@ def upgrade() -> None:
 
 def downgrade() -> None:
     op.drop_table("broadcasts")
+    op.drop_table("integration_state")
+    op.drop_table("billz_orders")
     op.drop_index("ix_support_messages_user_id", table_name="support_messages")
     op.drop_table("support_messages")
     op.drop_table("notification_logs")
@@ -175,9 +202,11 @@ def downgrade() -> None:
     op.drop_table("purchase_items")
     op.drop_index("ix_purchases_created_at", table_name="purchases")
     op.drop_index("ix_purchases_user_id", table_name="purchases")
+    op.drop_index("ix_purchases_billz_parent_order_id", table_name="purchases")
     op.drop_table("purchases")
     op.drop_index("ix_admins_telegram_id", table_name="admins")
     op.drop_table("admins")
+    op.drop_index("ix_users_billz_client_id", table_name="users")
     op.drop_index("ix_users_phone", table_name="users")
     op.drop_index("ix_users_telegram_id", table_name="users")
     op.drop_table("users")
