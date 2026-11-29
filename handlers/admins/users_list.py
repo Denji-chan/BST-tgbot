@@ -11,6 +11,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from data.config import TIMEZONE
 from keyboards.inline.admin_lists import users_page_keyboard
 from keyboards.inline.callbacks import UsersExportCb, UsersPageCb
+from services import sources
 from services.excel import CustomerRow, build_users_workbook
 from services.periods import clamp_page, total_pages
 from utils.db_api.repositories import users
@@ -78,6 +79,7 @@ async def users_export(call: CallbackQuery, session: AsyncSession, t: Translate)
             phone=r.user.phone,
             birth_date=r.user.birth_date,
             language=r.user.language,
+            source=t(sources.label_key(r.user.source)),
             balance=r.balance,
             purchases_count=r.purchases_count,
             purchases_sum=r.purchases_sum,

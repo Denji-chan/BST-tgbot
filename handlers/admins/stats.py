@@ -9,12 +9,25 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from data.config import TIMEZONE
 from keyboards.inline.admin_lists import stats_keyboard
 from keyboards.inline.callbacks import StatsCb
+from services import sources
 from services.periods import PERIODS
 from services.stats_service import get_stats
 from utils.misc.formatting import money
 from utils.misc.i18n import Translate, i18n
 
 router = Router(name="admins.stats")
+
+
+def sources_text(t: Translate, counts: dict[str | None, int]) -> str:
+    """Manbalar ro'yxati: eng ko'pidan boshlab. Noma'lumlar bitta qatorga yig'iladi."""
+    merged: dict[str, int] = {}
+    for code, count in counts.items():
+        key = sources.label_key(code)
+        merged[key] = merged.get(key, 0) + count
+    if not merged:
+        return t("stats.sources_empty")
+    ordered = sorted(merged.items(), key=lambda item: (-item[1], item[0]))
+    return "\n".join(t("stats.source_line", name=t(key), count=count) for key, count in ordered)
 
 
 async def _stats_text(session: AsyncSession, t: Translate, period: str) -> str:
@@ -29,6 +42,7 @@ async def _stats_text(session: AsyncSession, t: Translate, period: str) -> str:
         given=money(stats.cashback_given),
         used=money(stats.cashback_used),
         expired=money(stats.cashback_expired),
+        sources=sources_text(t, stats.sources),
     )
 
 

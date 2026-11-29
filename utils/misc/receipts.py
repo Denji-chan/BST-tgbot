@@ -29,14 +29,13 @@ def items_text(t: Translate, items: list[ItemData]) -> str:
 def customer_receipt(
     t: Translate, items: list[ItemData], total: int, cashback_used: int, paid: int, cashback_earned: int, balance: int
 ) -> str:
-    amounts = "\n".join(
-        [
-            t("receipt.total", amount=money(total)),
-            t("receipt.cashback_used", amount=money(cashback_used)),
-            t("receipt.paid", amount=money(paid)),
-            t("receipt.cashback_earned", amount=money(cashback_earned)),
-        ]
-    )
+    lines = [t("receipt.total", amount=money(total))]
+    if cashback_used:
+        lines.append(t("receipt.cashback_used", amount=money(cashback_used)))
+    lines.append(t("receipt.paid", amount=money(paid)))
+    if cashback_earned:
+        lines.append(t("receipt.cashback_earned", amount=money(cashback_earned)))
+    amounts = "\n".join(lines)
     return t("receipt.customer", items=items_text(t, items), amounts=amounts, balance=money(balance))
 
 

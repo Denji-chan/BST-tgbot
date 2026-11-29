@@ -33,6 +33,9 @@ from utils.db_api.repositories.purchases import ItemData
 logger = logging.getLogger(__name__)
 
 SYNC_DATE_KEY = "billz_sync_date"
+# Bot ishlab turgan paytda logga bir marta yoziladigan cheklar va bog'lashga urinilgan Billz mijozlari
+_announced_orders: set[str] = set()
+_link_attempted: set[str] = set()
 PAGE_LIMIT = 100
 MAX_PAGES = 50
 
@@ -40,7 +43,7 @@ MAX_PAGES = 50
 class BillzGateway(Protocol):
     read_only: bool
 
-    async def find_clients(self, *, phone: str | None = None, chat_id: str | None = None) -> list[BillzClient]: ...
+    async def find_client_by_phone(self, phone: str) -> BillzClient | None: ...
 
     async def create_client(
         self, *, phone: str, first_name: str, last_name: str, birth_date: date, chat_id: str
@@ -77,8 +80,7 @@ async def link_user(
     if user.billz_client_id:
         return LinkResult(linked=True, reason="already")
 
-    found = await api.find_clients(phone=user.phone)
-    client = found[0] if found else None
+    client = await api.find_client_by_phone(user.phone)
     created = False
     if client is not None:
         client_id = client.id
@@ -113,6 +115,8 @@ async def link_user(
     except IntegrityError:
         await session.rollback()
         return LinkResult(linked=False, reason="taken")
+    how = "Billz'da yaratildi" if created else "Billz'da topildi"
+    logger.info("Billz: mijoz %s bog'landi (%s), boshlang'ich balans %s so'm", user.id, how, opening)
     return LinkResult(linked=True, created=created, opening_balance=max(0, opening))
 
 
@@ -179,6 +183,7 @@ class SyncReport:
     rows: int = 0
     processed: int = 0
     skipped: int = 0
+    unknown: int = 0  # mijozi botda yo'q (belgilanmaydi, keyingi safar qayta tekshiriladi)
     errors: int = 0
     notices: list[PurchaseNotice] = field(default_factory=list)
     rewards: list[RewardNotice] = field(default_factory=list)
@@ -204,17 +209,20 @@ async def _process_order(
     business: BusinessRules,
     report: SyncReport,
 ) -> bool:
-    """Chekni yozadi. Mijoz botga ulanishidan oldingi chek bo'lsa, o'tkazib yuboradi (False).
+    """Chekni yozadi va mijozga xabar tayyorlaydi. Botda ro'yxatdan o'tishdan oldingi chek o'tkazib yuboriladi (False).
 
-    Ulanishdan oldingi cashback "opening" partiyasida allaqachon hisobga olingan.
+    Ro'yxatdan o'tgandan keyin, lekin Billz'ga bog'lanishdan oldin bo'lgan chek (masalan, kassir mijozni
+    Billz'da xarid paytida yaratgan) yoziladi va mijozga xabar boradi, lekin ledger'ga tegilmaydi:
+    uning cashbacki bog'lanishdagi "opening" partiyasida allaqachon bor.
     """
     order = await api.get_order(row.order_id)
     order_type = order.order_type or row.order_type
     sold_at = order.created_at or now
-    if user.billz_linked_at is not None and sold_at < user.billz_linked_at:
+    if sold_at < user.registered_at:
         await billz_orders.mark(session, row.order_id, BillzOrder.STATUS_SKIPPED, user.id, now)
         await session.commit()
         return False
+    apply_ledger = user.billz_linked_at is None or sold_at >= user.billz_linked_at
     is_return = order_type == Purchase.TYPE_RETURN
     items = [ItemData(name=i.name, quantity=i.quantity, price=i.price, amount=i.amount) for i in order.items]
 
@@ -235,29 +243,30 @@ async def _process_order(
         synced_at=now,
     )
 
-    # Billz yechgan va qo'shgan cashbackni ledger'ga yozamiz (Billz'ga hech narsa yuborilmaydi)
-    debit_type = Tx.TYPE_RETURN_REVERSAL if is_return else Tx.TYPE_SPEND
-    credit_type = Tx.TYPE_RETURN_REFUND if is_return else Tx.TYPE_EARN
-    taken = await cashback_service.debit_available(
-        session, user_id=user.id, type_=debit_type, amount=order.cashback_spent, now=now, purchase_id=purchase.id
-    )
-    if taken < order.cashback_spent:
-        logger.info(
-            "Billz chek %s: %s yechildi, botda %s bor edi (farqni tungi solishtirish tuzatadi)",
-            row.order_id,
-            order.cashback_spent,
-            taken,
+    if apply_ledger:
+        # Billz yechgan va qo'shgan cashbackni ledger'ga yozamiz (Billz'ga hech narsa yuborilmaydi)
+        debit_type = Tx.TYPE_RETURN_REVERSAL if is_return else Tx.TYPE_SPEND
+        credit_type = Tx.TYPE_RETURN_REFUND if is_return else Tx.TYPE_EARN
+        taken = await cashback_service.debit_available(
+            session, user_id=user.id, type_=debit_type, amount=order.cashback_spent, now=now, purchase_id=purchase.id
         )
-    await cashback_service.add_credit(
-        session,
-        user_id=user.id,
-        type_=credit_type,
-        amount=order.cashback_earned,
-        now=now,
-        tz=tz,
-        business=business,
-        purchase_id=purchase.id,
-    )
+        if taken < order.cashback_spent:
+            logger.info(
+                "Billz chek %s: %s yechildi, botda %s bor edi (farqni tungi solishtirish tuzatadi)",
+                row.order_id,
+                order.cashback_spent,
+                taken,
+            )
+        await cashback_service.add_credit(
+            session,
+            user_id=user.id,
+            type_=credit_type,
+            amount=order.cashback_earned,
+            now=now,
+            tz=tz,
+            business=business,
+            purchase_id=purchase.id,
+        )
 
     if order_type == Purchase.TYPE_SALE:
         if user.last_purchase_at is None or sold_at > user.last_purchase_at:
@@ -278,6 +287,8 @@ async def _process_order(
         await referral_service.process_return(
             session, friend=user, parent_order_id=order.parent_id, now=now, business=business
         )
+
+    await _align_with_billz(session, api, user, purchase, order_type, apply_ledger, now, tz, business)
 
     await billz_orders.mark(session, row.order_id, BillzOrder.STATUS_PROCESSED, user.id, now)
     notice = PurchaseNotice(
@@ -316,6 +327,82 @@ async def _process_order(
     return True
 
 
+async def _align_with_billz(
+    session: AsyncSession,
+    api: BillzGateway,
+    user: User,
+    purchase: Purchase | None,
+    order_type: str,
+    apply_ledger: bool,
+    now: datetime,
+    tz: ZoneInfo,
+    business: BusinessRules,
+) -> int:
+    """Chekdan keyin bot balansini Billz'dagi haqiqiy balansga tenglashtiradi.
+
+    Billz chekda qo'shilgan cashbackni biz kutgan maydonda bermasa ham, mijozga to'g'ri summa
+    va to'g'ri balans boradi: sotuvda chek "0" desa-yu, Billz balansi oshgan bo'lsa, farq shu chekning
+    cashbacki deb yoziladi. Boshqa farqlar tungi solishtirishdagidek tuzatiladi.
+    """
+    if not user.billz_client_id:
+        return 0
+    try:
+        billz_balance = await api.get_customer_balance(user.billz_client_id)
+    except BillzAuthError:
+        raise
+    except BillzError as err:
+        logger.info("Billz: mijoz %s balansi o'qilmadi, tungi solishtirish tuzatadi: %s", user.id, err)
+        return 0
+    if (await pending.all_pending(session)).get(user.id):
+        return 0  # bot o'zgarishi Billz'ga hali yuborilmagan: farq kutilgan
+    diff = billz_balance - await cashback.balance(session, user.id, now)
+    if (
+        diff > 0
+        and purchase is not None
+        and apply_ledger
+        and order_type == Purchase.TYPE_SALE
+        and purchase.cashback_earned == 0
+    ):
+        await cashback_service.add_credit(
+            session,
+            user_id=user.id,
+            type_=Tx.TYPE_EARN,
+            amount=diff,
+            now=now,
+            tz=tz,
+            business=business,
+            purchase_id=purchase.id,
+        )
+        purchase.cashback_earned = diff
+        logger.info("Billz chek %s: cashback summasi Billz balansidan olindi: %s", purchase.billz_order_id, diff)
+    elif diff > 0:
+        await cashback_service.add_credit(
+            session, user_id=user.id, type_=Tx.TYPE_SYNC_PLUS, amount=diff, now=now, tz=tz, business=business
+        )
+    elif diff < 0:
+        await cashback_service.debit_available(
+            session, user_id=user.id, type_=Tx.TYPE_SYNC_MINUS, amount=-diff, now=now
+        )
+    return diff
+
+
+async def refresh_balance(
+    session: AsyncSession, api: BillzGateway, user: User, now: datetime, tz: ZoneInfo, business: BusinessRules
+) -> None:
+    """Mijoz profilni ochganda: hali bog'lanmagan bo'lsa bog'laydi, balansni Billz bilan tenglashtiradi.
+
+    Xarid cheki hisobotga biroz kechikib tushsa ham, mijoz Billz bergan cashbackni darhol ko'radi.
+    """
+    if not user.billz_client_id:
+        await link_user(session, api, user, now, tz, business)
+        if not user.billz_client_id:
+            return
+    diff = await _align_with_billz(session, api, user, None, "", False, now, tz, business)
+    if diff:
+        logger.info("Billz: mijoz %s balansi profil ochilganda tuzatildi: %+d", user.id, diff)
+        await session.commit()
+
+
 async def sync_orders(
     session_factory: async_sessionmaker[AsyncSession],
     api: BillzGateway,
@@ -335,15 +422,34 @@ async def sync_orders(
     report.rows = len(rows)
     async with session_factory() as session:
         seen = await billz_orders.seen_ids(session, [r.order_id for r in rows])
-        new_rows = [r for r in rows if r.order_id not in seen]
-        owners = await users.by_billz_client_ids(session, sorted({r.customer_id for r in new_rows if r.customer_id}))
+    new_rows = [r for r in rows if r.order_id not in seen]
+    customer_ids = sorted({r.customer_id for r in new_rows if r.customer_id})
 
+    # Chekdagi mijoz botda hali bog'lanmagan bo'lsa (masalan, kassir uni hozirgina Billz'da yaratgan),
+    # ro'yxatdan o'tgan, lekin bog'lanmagan mijozlarni darhol bog'lashga urinamiz.
+    async with session_factory() as session:
+        owners = await users.by_billz_client_ids(session, customer_ids)
+    fresh_unknown = [cid for cid in customer_ids if cid not in owners and cid not in _link_attempted]
+    if fresh_unknown:
+        _link_attempted.update(fresh_unknown)
+        linked = await link_unlinked(session_factory, api, now, tz, business)
+        if linked:
+            logger.info("Billz: yangi chek sabab %s ta mijoz bog'landi", linked)
+
+    async with session_factory() as session:
+        owners = await users.by_billz_client_ids(session, customer_ids)
         for row in new_rows:
-            user = owners.get(row.customer_id)
-            if user is None:
+            if not row.customer_id:
+                _announce(row, "chekka mijoz biriktirilmagan, cashback hisoblanmaydi")
                 await billz_orders.mark(session, row.order_id, BillzOrder.STATUS_SKIPPED, None, now)
                 await session.commit()
                 report.skipped += 1
+                continue
+            user = owners.get(row.customer_id)
+            if user is None:
+                # Belgilamaymiz: mijoz shu kun ichida botga bog'lansa, chek keyingi safar qayta ishlanadi
+                _announce(row, "bu mijoz botda ro'yxatdan o'tmagan yoki Billz'ga bog'lanmagan")
+                report.unknown += 1
                 continue
             try:
                 if await _process_order(session, api, user, row, now, tz, business, report):
@@ -358,14 +464,23 @@ async def sync_orders(
                 logger.exception("Billz chek %s qayta ishlanmadi", row.order_id)
                 await session.rollback()
                 report.errors += 1
-                owners = await users.by_billz_client_ids(
-                    session, sorted({r.customer_id for r in new_rows if r.customer_id})
-                )
+                owners = await users.by_billz_client_ids(session, customer_ids)
 
         if report.errors == 0:
             await state.set_value(session, SYNC_DATE_KEY, today.isoformat(), now)
             await session.commit()
+    if report.processed:
+        logger.info("Billz: %s ta yangi chek qayta ishlandi va mijozlarga xabar yuborildi", report.processed)
     return report
+
+
+def _announce(row: TransactionRow, reason: str) -> None:
+    """Bot ishlab turgan paytda har bir chek haqida logga faqat bir marta yozadi."""
+    if row.order_id in _announced_orders:
+        return
+    _announced_orders.add(row.order_id)
+    number = row.external_id or row.order_id
+    logger.info("Billz chek %s (%s so'm): %s", number, row.total, reason)
 
 
 # ---------------------------------------------------------------- Billz balansiga yuborish

@@ -1,8 +1,9 @@
 """Testlar uchun soxta Billz (BillzGateway protokoli). Billz o'zi cashbackni hisoblagandek ishlaydi."""
 
+from dataclasses import replace
 from datetime import date, datetime
 
-from utils.billz_api.schemas import BillzClient, OrderDetail, OrderItem, TransactionRow
+from utils.billz_api.schemas import BillzClient, OrderDetail, OrderItem, TransactionRow, client_has_phone
 
 
 class FakeGateway:
@@ -18,6 +19,11 @@ class FakeGateway:
     # --- o'qish ---
     async def find_clients(self, *, phone=None, chat_id=None):
         return [c for c in self.clients.values() if phone in c.phone_numbers]
+
+    async def find_client_by_phone(self, phone):
+        client = next((c for c in self.clients.values() if client_has_phone(c, phone)), None)
+        # Billz qidiruv javobida joriy balans keladi
+        return replace(client, balance=self.balances.get(client.id, 0)) if client else None
 
     async def get_customer_balance(self, client_id):
         return self.balances.get(client_id, 0)

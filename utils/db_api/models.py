@@ -33,7 +33,8 @@ class User(Base):
     last_name: Mapped[str] = mapped_column(String(64))
     phone: Mapped[str] = mapped_column(String(20), unique=True, index=True)
     birth_date: Mapped[date] = mapped_column(Date)
-    language: Mapped[str] = mapped_column(String(2), default="uz")
+    language: Mapped[str] = mapped_column(String(5), default="uz")
+    source: Mapped[str | None] = mapped_column(String(16), nullable=True)  # services/sources.py
     referred_by_id: Mapped[int | None] = mapped_column(ForeignKey("users.id", ondelete="SET NULL"), nullable=True)
     is_blocked: Mapped[bool] = mapped_column(Boolean, default=False)
     billz_client_id: Mapped[str | None] = mapped_column(String(36), unique=True, index=True, nullable=True)
@@ -54,7 +55,7 @@ class Admin(Base):
     id: Mapped[int] = mapped_column(Integer, primary_key=True)
     telegram_id: Mapped[int] = mapped_column(BigInteger, unique=True, index=True)
     full_name: Mapped[str] = mapped_column(String(128), default="")
-    language: Mapped[str] = mapped_column(String(2), default="uz")
+    language: Mapped[str] = mapped_column(String(5), default="uz")
     added_by: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
     created_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=utcnow)
 
@@ -170,7 +171,7 @@ class MessageTemplate(Base):
     __tablename__ = "message_templates"
 
     key: Mapped[str] = mapped_column(String(32), primary_key=True)
-    language: Mapped[str] = mapped_column(String(2), primary_key=True)
+    language: Mapped[str] = mapped_column(String(5), primary_key=True)
     text: Mapped[str] = mapped_column(Text)
     updated_by: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
     updated_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=utcnow)

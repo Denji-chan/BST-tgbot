@@ -66,6 +66,7 @@ async def create(
     language: str,
     referred_by_id: int | None = None,
     registered_at: datetime | None = None,
+    source: str | None = None,
 ) -> User:
     user = User(
         telegram_id=telegram_id,
@@ -74,6 +75,7 @@ async def create(
         phone=phone,
         birth_date=birth_date,
         language=language,
+        source=source,
         referred_by_id=referred_by_id,
         is_blocked=False,
     )
@@ -103,6 +105,14 @@ async def count_registered(session: AsyncSession, since: datetime | None = None)
     if since is not None:
         stmt = stmt.where(User.registered_at >= since)
     return int(await session.scalar(stmt) or 0)
+
+
+async def count_by_source(session: AsyncSession, since: datetime | None = None) -> dict[str | None, int]:
+    """Ro'yxatdan o'tganlar soni manba bo'yicha (None - savol qo'shilishidan oldingilar)."""
+    stmt = select(User.source, func.count(User.id)).group_by(User.source)
+    if since is not None:
+        stmt = stmt.where(User.registered_at >= since)
+    return {source: int(count) for source, count in await session.execute(stmt)}
 
 
 async def active_users(session: AsyncSession) -> list[User]:

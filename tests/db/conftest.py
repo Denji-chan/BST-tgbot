@@ -75,6 +75,8 @@ if HAS_DB_DEPS:
         """Billz'ga bog'langan mijoz (bog'langan vaqt: NOW dan 30 kun oldin)."""
 
         async def _make(balance: int = 0, linked_at: datetime | None = None, **overrides):
+            # Odatda mijoz avval botda ro'yxatdan o'tadi, keyin Billz'ga bog'lanadi
+            overrides.setdefault("registered_at", linked_at or NOW - timedelta(days=30))
             user = await make_user(**overrides)
             client_id = f"cl-{user.id}"
             billz.add_client(client_id, user.phone, balance=balance, chat_id=str(user.telegram_id))

@@ -15,6 +15,10 @@ Ish uzilib qolsa, birinchi belgilanmagan taskdan davom etiladi. Git ishlatilmayd
 - [x] B4. Qo'lda xarid kiritish va 50% chegara olib tashlandi
 - [x] B5. scripts/billz_check.py (faqat o'qish), boshqaruv.py (Windows/Linux uchun o'rnatish va ishga tushirish), systemd xizmati, zaxira nusxa skripti
 - [x] B6. README, DECISIONS, IDEAS yangilandi; testlar, ruff, flake8
+- [x] B7. Baza ishga tushishda avtomatik yangilanadi; Billz do'kon ID'si avtomatik olinadi
+- [x] B8. Ro'yxatdan o'tishda "Qayerdan eshitdingiz?" savoli, statistika va Excel'da manba
+- [x] B9. Bog'lanmagan mijozning cheki kutib turadi; telefon bo'yicha ishonchli qidiruv; cashback xabari ajratib ko'rsatiladi
+- [x] B10. Qoraqalpoq tili (kaa)
 
 ## Keyingi qadam (sizdan)
 

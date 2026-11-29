@@ -88,6 +88,7 @@ class BillzApi:
         self._rate_lock = asyncio.Lock()
         self._last_request = 0.0
         self._repeat_array_params = False  # massiv parametrlarini takrorlab yuborish (vergul ishlamasa)
+        self._shop_ids: list[str] | None = None  # .env da BILLZ_SHOP_ID bo'lmasa, Billz'dan olinadi
 
     # ---------- past daraja ----------
 
@@ -197,6 +198,18 @@ class BillzApi:
             return list(body.get("shops") or body.get("rows") or [])
         return list(body or [])
 
+    async def shop_ids(self) -> list[str]:
+        """Barcha do'konlar ID'lari. Hisobot shop_ids'siz ishlamaydi ("Wrong shopID")."""
+        if self._shop_ids is None:
+            shops = await self.shops()
+            ids = [str(shop["id"]) for shop in shops if isinstance(shop, dict) and shop.get("id")]
+            if not ids:
+                raise BillzError(400, "Billz'da do'kon topilmadi: .env ga BILLZ_SHOP_ID yozing")
+            names = ", ".join(str(shop.get("name") or shop["id"]) for shop in shops if shop.get("id"))
+            logger.info("Billz do'konlari: %s", names)
+            self._shop_ids = ids
+        return list(self._shop_ids)
+
     async def find_clients(self, *, phone: str | None = None, chat_id: str | None = None) -> list[schemas.BillzClient]:
         params: dict[str, Any] = {"page": 1, "limit": 10}
         if phone:
@@ -205,6 +218,24 @@ class BillzApi:
             params["chat_id"] = chat_id
         _, clients = schemas.parse_clients(await self.request("GET", "/v1/client", params=params))
         return clients
+
+    async def find_client_by_phone(self, phone: str) -> schemas.BillzClient | None:
+        """Mijozni telefon bo'yicha topadi. Natijadagi raqam haqiqatan mos kelishi tekshiriladi.
+
+        Billz qidiruv parametrini e'tiborsiz qoldirsa ham, begona mijoz bog'lanib qolmaydi.
+        """
+        for variant in schemas.phone_search_variants(phone):
+            try:
+                clients = await self.find_clients(phone=variant)
+            except BillzAuthError:
+                raise
+            except BillzError as err:
+                logger.info("Billz: %s ko'rinishida qidirib bo'lmadi: %s", variant[-4:], err)
+                continue
+            for client in clients:
+                if schemas.client_has_phone(client, phone):
+                    return client
+        return None
 
     async def get_customer_balance(self, client_id: str) -> int:
         body = schemas.unwrap(await self.request("GET", f"/v1/customer/{client_id}"))
@@ -219,7 +250,9 @@ class BillzApi:
         limit: int = 100,
         shop_ids: list[str] | None = None,
     ) -> tuple[int, list[schemas.TransactionRow]]:
-        arrays = {"order_types": list(schemas.ORDER_TYPES), "shop_ids": list(shop_ids or [])}
+        if not shop_ids:
+            shop_ids = await self.shop_ids()
+        arrays = {"order_types": list(schemas.ORDER_TYPES), "shop_ids": list(shop_ids)}
         base: list[tuple[str, Any]] = [
             ("start_date", start.isoformat()),
             ("end_date", end.isoformat()),

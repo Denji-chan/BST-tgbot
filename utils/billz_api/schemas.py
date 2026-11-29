@@ -255,3 +255,21 @@ def parse_async_result(body: Any) -> AsyncResult:
         error_message=str(error.get("message") or ""),
         correlation_id=str(body.get("correlation_id") or body.get("message") or ""),
     )
+
+
+def phone_tail(phone: str | None) -> str:
+    """Oxirgi 9 raqam: +998 90 123-45-67, 998901234567 va 901234567 bir xil bo'ladi."""
+    digits = "".join(ch for ch in (phone or "") if ch.isdigit())
+    return digits[-9:]
+
+
+def phone_search_variants(phone: str) -> list[str]:
+    """Billz'da raqam qaysi ko'rinishda saqlanganini bilmaymiz: bir necha ko'rinishda qidiramiz."""
+    digits = "".join(ch for ch in phone if ch.isdigit())
+    variants = [digits, f"+{digits}", digits[-9:]]
+    return list(dict.fromkeys(v for v in variants if len(v) >= 9))
+
+
+def client_has_phone(client: BillzClient, phone: str) -> bool:
+    tail = phone_tail(phone)
+    return bool(tail) and any(phone_tail(p) == tail for p in client.phone_numbers)

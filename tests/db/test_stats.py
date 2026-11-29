@@ -48,3 +48,13 @@ async def test_users_list_rows(session_factory, session, linked_user, billz, now
     assert len(rows) == 1
     assert (rows[0].balance, rows[0].purchases_count, rows[0].purchases_sum) == (3_000, 1, 100_000)
     assert len(await users.list_all(session, now)) == 1
+
+
+async def test_count_by_source(session, make_user, now):
+    await make_user(source="instagram")
+    await make_user(source="instagram")
+    await make_user(source="friend", registered_at=now - timedelta(days=40))
+    await make_user()  # savol qo'shilishidan oldin ro'yxatdan o'tgan
+    assert await users.count_by_source(session) == {"instagram": 2, "friend": 1, None: 1}
+    stats = await get_stats(session, "d30", now, TZ)
+    assert stats.sources == {"instagram": 2, None: 1}

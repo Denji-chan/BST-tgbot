@@ -141,7 +141,7 @@ utils/billz_api/              # Billz API klienti (avtorizatsiya, tezlik chegara
 utils/db_api/                 # SQLAlchemy modellari va repository'lar
 utils/scheduler.py            # rejalashtirilgan vazifalar
 scripts/billz_check.py        # Billz'ni faqat o'qib tekshirish
-locales/                      # uz, ru, en matnlari
+locales/                      # uz, kaa (qoraqalpoq), ru, en matnlari
 migrations/                   # Alembic
 deploy/                       # systemd xizmati va zaxira nusxa skripti
 boshqaruv.py                  # o'rnatish/tekshirish/ishga tushirish menyusi (ixtiyoriy)

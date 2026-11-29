@@ -1,11 +1,14 @@
+import logging
 from datetime import datetime
 
 from aiogram import F, Router
 from aiogram.types import Message
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from data.config import TIMEZONE
+from data.config import RULES, TIMEZONE
 from filters import IsRegistered
+from services import billz_sync
+from services.billz_sync import BillzGateway
 from services.profile_service import get_profile
 from utils.db_api.models import Purchase, User
 from utils.misc.formatting import esc, fmt_date, local_date, money
@@ -13,11 +16,19 @@ from utils.misc.i18n import Translate, i18n
 from utils.misc.throttling import rate_limit
 
 router = Router(name="users.profile")
+logger = logging.getLogger(__name__)
 
 
 @router.message(F.text.in_(i18n.variants("btn.profile")), IsRegistered(), flags=rate_limit(2, "profile"))
-async def show_profile(message: Message, session: AsyncSession, t: Translate, user: User) -> None:
+async def show_profile(message: Message, session: AsyncSession, t: Translate, user: User, billz: BillzGateway) -> None:
     now = datetime.now(TIMEZONE)
+    try:
+        # Billz'dagi haqiqiy balansni olamiz: chek hisobotga kechikib tushsa ham cashback darhol ko'rinadi
+        await billz_sync.refresh_balance(session, billz, user, now, TIMEZONE, RULES)
+    except Exception as err:  # Billz ishlamasa ham profil ochiladi
+        logger.info("Billz: profil uchun balans yangilanmadi: %s", err)
+        await session.rollback()
+        await session.refresh(user)  # rollback obyektlarni eskirtiradi
     profile = await get_profile(session, user, now, TIMEZONE)
 
     if profile.nearest_expiry is None:

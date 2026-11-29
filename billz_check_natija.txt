@@ -1,0 +1,27 @@
+=== 1. Tizimga kirish ===
+OK. Token muddati: 2026-12-14 10:28 UTC
+
+=== 2. Do'konlar ===
+- Store BESTSHOPTREND  ID: 9862f99b-2bdc-44f0-be79-77f4cb9be756
+- Склад  ID: fd2be423-5753-4b44-9e0d-6bb322849418
+
+=== 3. Oxirgi 7 kundagi cheklar ===
+Jami: 215. Birinchi 100 tasi:
+- 2026-11-29 15:16:24 | ПРОДАЖА | 195000 so'm | chegirma 40% | mijoz: bor
+- 2026-11-29 13:46:45 | ПРОДАЖА | 135000 so'm | chegirma 0% | mijoz: bor
+- 2026-11-29 13:22:17 | ПРОДАЖА | 195000 so'm | chegirma 40% | mijoz: bor
+- 2026-11-29 12:40:55 | ПРОДАЖА | 516000 so'm | chegirma 40% | mijoz: bor
+- 2026-11-29 12:29:23 | ПРОДАЖА | 539400 so'm | chegirma 40% | mijoz: bor
+- 2026-11-28 20:57:23 | ПРОДАЖА | 548000 so'm | chegirma 33% | mijoz: bor
+- 2026-11-28 20:34:26 | ПРОДАЖА | 354000 so'm | chegirma 40% | mijoz: bor
+- 2026-11-28 20:04:03 | ПРОДАЖА | 246000 so'm | chegirma 40% | mijoz: bor
+- 2026-11-28 19:34:44 | ПРОДАЖА | 929400 so'm | chegirma 40% | mijoz: bor
+- 2026-11-28 17:35:11 | ПРОДАЖА | 171000 so'm | chegirma 40% | mijoz: bor
+#010102091226 raqamli chek oxirgi 7 kun ichida topilmadi.
+
+=== 4. Chek tafsilotlari (cashback maydonlari) ===
+Mijozi bor chek topilmadi. Kassada mijoz tanlangan holda bitta sotuv qiling va qayta ishga tushiring.
+
+=== Xulosa ===
+Muammo topilmadi.
+Billz'ga hech narsa yozilmadi.

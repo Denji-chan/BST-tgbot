@@ -18,6 +18,7 @@ class Stats:
     cashback_given: int
     cashback_used: int
     cashback_expired: int
+    sources: dict[str | None, int]  # manba kodi -> yangi mijozlar soni (shu davrda)
 
 
 async def get_stats(session: AsyncSession, period: str, now: datetime, tz: ZoneInfo) -> Stats:
@@ -31,4 +32,5 @@ async def get_stats(session: AsyncSession, period: str, now: datetime, tz: ZoneI
         cashback_given=await cashback.sum_by_types(session, [Tx.TYPE_EARN, Tx.TYPE_REFERRAL], since),
         cashback_used=await cashback.sum_by_types(session, [Tx.TYPE_SPEND], since),
         cashback_expired=await cashback.sum_by_types(session, [Tx.TYPE_EXPIRE], since),
+        sources=await users.count_by_source(session, since),
     )

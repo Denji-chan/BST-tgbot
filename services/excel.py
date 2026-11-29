@@ -17,6 +17,7 @@ HEADER_KEYS: tuple[str, ...] = (
     "excel.phone",
     "excel.birth_date",
     "excel.language",
+    "excel.source",
     "excel.balance",
     "excel.purchases_count",
     "excel.purchases_sum",
@@ -34,6 +35,7 @@ class CustomerRow:
     phone: str
     birth_date: date
     language: str
+    source: str  # ko'rinadigan nom (tarjima qilingan)
     balance: int
     purchases_count: int
     purchases_sum: int
@@ -60,6 +62,7 @@ def build_users_workbook(rows: list[CustomerRow], t: Callable[..., str], tz: Zon
                 r.phone,
                 r.birth_date,
                 r.language,
+                r.source,
                 r.balance,
                 r.purchases_count,
                 r.purchases_sum,
@@ -71,11 +74,11 @@ def build_users_workbook(rows: list[CustomerRow], t: Callable[..., str], tz: Zon
 
     for row in ws.iter_rows(min_row=2):
         row[4].number_format = "DD.MM.YYYY"
-        for idx in (6, 8):
+        for idx in (7, 9):
             row[idx].number_format = "#,##0"
-        for idx in (9, 10):
+        for idx in (10, 11):
             row[idx].number_format = "DD.MM.YYYY HH:MM"
-    widths = (8, 16, 18, 16, 12, 6, 12, 10, 14, 18, 18, 10)
+    widths = (8, 16, 18, 16, 12, 6, 14, 12, 10, 14, 18, 18, 10)
     for i, width in enumerate(widths, start=1):
         ws.column_dimensions[get_column_letter(i)].width = width
     ws.freeze_panes = "A2"

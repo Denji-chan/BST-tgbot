@@ -15,6 +15,10 @@ class RegistrationCb(CallbackData, prefix="reg"):
     action: str  # ok | restart
 
 
+class SourceCb(CallbackData, prefix="src"):
+    code: str
+
+
 class StatsCb(CallbackData, prefix="stats"):
     period: str  # today | d7 | d30 | all
 

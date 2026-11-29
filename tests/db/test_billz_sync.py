@@ -92,13 +92,82 @@ async def test_sale_synced_once_with_billz_cashback(session_factory, session, li
     assert again.processed == 0 and again.notices == []
 
 
-async def test_orders_of_unknown_customers_and_before_link_are_skipped(session_factory, linked_user, billz, now):
-    user = await linked_user(linked_at=now)
+async def test_cashback_taken_from_billz_balance_when_order_field_empty(
+    session_factory, session, linked_user, billz, now
+):
+    """Billz chekda cashbackni boshqa maydonda bersa ham, balans oshgani bo'yicha to'g'ri summa yoziladi."""
+    user = await linked_user()
+    billz.order(user.billz_client_id, "z1", 125_000, now, earned=0)
+    billz.balances[user.billz_client_id] += 3_750  # Billz cashbackni qo'shgan
+    report = await _sync(session_factory, billz, now)
+    notice = report.notices[0]
+    assert notice.cashback_earned == 3_750 and notice.balance == 3_750
+    purchase = await purchases.get_by_billz_order_id(session, "z1")
+    assert purchase.cashback_earned == 3_750
+
+
+async def test_refresh_balance_on_profile(session, linked_user, make_user, billz, now):
+    """Billz cashback qo'shgan, chek hali hisobotda yo'q: profil ochilganda balans darhol to'g'ri."""
+    user = await linked_user()
+    billz.balances[user.billz_client_id] = 12_900
+    await billz_sync.refresh_balance(session, billz, user, now, TZ, RULES)
+    assert await cashback.balance(session, user.id, now) == 12_900
+    await billz_sync.refresh_balance(session, billz, user, now, TZ, RULES)  # ikkinchi marta o'zgarmaydi
+    assert await cashback.balance(session, user.id, now) == 12_900
+
+    unlinked = await make_user()
+    billz.add_client("cl-profile", unlinked.phone, balance=4_000)
+    await billz_sync.refresh_balance(session, billz, unlinked, now, TZ, RULES)
+    assert unlinked.billz_client_id == "cl-profile"
+    assert await cashback.balance(session, unlinked.id, now) == 4_000
+
+
+@pytest.fixture(autouse=True)
+def _reset_sync_memory():
+    billz_sync._announced_orders.clear()
+    billz_sync._link_attempted.clear()
+
+
+async def test_orders_of_unknown_customers_and_before_registration(session_factory, linked_user, billz, now):
+    user = await linked_user(linked_at=now)  # ro'yxatdan o'tgan vaqt: now
     billz.order("someone-else", "x1", 100_000, now, earned=3_000)
-    billz.order(user.billz_client_id, "x2", 100_000, now - timedelta(minutes=5), earned=3_000)  # ulanishdan oldin
+    billz.order(user.billz_client_id, "x2", 100_000, now - timedelta(minutes=5), earned=3_000)  # botdan oldin
+    billz.order("", "x3", 50_000, now)  # mijoz biriktirilmagan
     report = await _sync(session_factory, billz, now + timedelta(minutes=1))
-    assert (report.processed, report.skipped) == (0, 2)
+    assert (report.processed, report.skipped, report.unknown) == (0, 2, 1)
     assert report.notices == []
+
+
+async def test_unknown_customer_order_processed_after_linking(session_factory, session, make_user, billz, now):
+    """Mijoz botda bor, lekin Billz'da yo'q edi: kassir uni xarid paytida yaratdi (raqam '+' siz)."""
+    user = await make_user(registered_at=now - timedelta(hours=1))
+    billz.add_client("cl-new", user.phone.lstrip("+"))
+    billz.order("cl-new", "n1", 200_000, now - timedelta(minutes=1), earned=6_000)
+
+    report = await _sync(session_factory, billz, now)
+    assert report.processed == 1
+    notice = report.notices[0]
+    assert notice.cashback_earned == 6_000 and notice.balance == 6_000
+    # Cashback bog'lanishdagi "opening" partiyasida: ikki marta qo'shilmaydi
+    assert await cashback.balance(session, user.id, now) == 6_000
+    again = await _sync(session_factory, billz, now + timedelta(minutes=2))
+    assert again.processed == 0 and again.notices == []
+
+
+async def test_order_of_customer_linked_later_waits(session_factory, session, make_user, now):
+    """READ_ONLY: mijoz Billz'da yo'q. Chek belgilanmaydi va mijoz bog'langach qayta ishlanadi."""
+    gateway = FakeGateway(read_only=True)
+    user = await make_user(registered_at=now - timedelta(hours=1))
+    gateway.order("cl-late", "l1", 100_000, now - timedelta(minutes=1), earned=3_000)
+    first = await _sync(session_factory, gateway, now)
+    assert first.unknown == 1 and first.processed == 0
+
+    gateway.add_client("cl-late", user.phone)  # kassir mijozni Billz'da yaratdi
+    gateway.balances["cl-late"] = 3_000
+    assert await billz_sync.link_unlinked(session_factory, gateway, now + timedelta(minutes=5), TZ, RULES) == 1
+    second = await _sync(session_factory, gateway, now + timedelta(minutes=6))
+    assert second.processed == 1
+    assert await cashback.balance(session, user.id, now + timedelta(minutes=6)) == 3_000
 
 
 async def test_birthday_discount_marked(session_factory, session, linked_user, billz, now):

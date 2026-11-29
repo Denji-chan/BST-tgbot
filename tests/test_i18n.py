@@ -71,7 +71,7 @@ def test_bind_and_variants(tr):
     assert t.lang == "en"
     assert t("commands.start") == "Start the bot"
     assert tr.bind("xx").lang == "uz"
-    assert len(tr.variants("commands.help")) == 3
+    assert len(tr.variants("commands.help")) == len(LANGUAGES)
 
 
 @pytest.mark.parametrize(

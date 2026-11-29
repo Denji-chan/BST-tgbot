@@ -1,4 +1,4 @@
-"""/start va ro'yxatdan o'tish: til -> ism -> familiya -> kontakt -> tug'ilgan kun -> tasdiqlash.
+"""/start va ro'yxatdan o'tish: til -> ism -> familiya -> kontakt -> tug'ilgan kun -> qayerdan eshitgan -> tasdiqlash.
 
 Ro'yxatdan o'tgach, mijoz telefon raqami bo'yicha Billz'ga bog'lanadi (yoki Billz'da yaratiladi).
 Billz o'sha paytda ishlamasa, bog'lash har 10 daqiqada qayta uriniladi.
@@ -16,10 +16,10 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from data.config import DEVELOPER_ID, RULES, TIMEZONE
 from keyboards.default.contact import contact_keyboard
 from keyboards.default.main_menu import admin_menu, user_menu
-from keyboards.inline.callbacks import LanguageCb, RegistrationCb
+from keyboards.inline.callbacks import LanguageCb, RegistrationCb, SourceCb
 from keyboards.inline.language import language_keyboard
-from keyboards.inline.registration import confirm_registration_keyboard
-from services import billz_sync, referral
+from keyboards.inline.registration import confirm_registration_keyboard, sources_keyboard
+from services import billz_sync, referral, sources
 from services.billz_sync import BillzGateway
 from services.registration_service import RegistrationStatus, register_user
 from services.validators import clean_name, parse_birth_date
@@ -119,18 +119,31 @@ async def reg_birth_date(message: Message, state: FSMContext, t: Translate) -> N
         await message.answer(t("reg.bad_birth_date"))
         return
     await state.update_data(birth_date=birth.isoformat())
+    await state.set_state(Registration.source)
+    await message.answer(t("reg.ask_source"), reply_markup=sources_keyboard(t))
+
+
+@router.callback_query(Registration.source, SourceCb.filter())
+async def reg_source(call: CallbackQuery, callback_data: SourceCb, state: FSMContext, t: Translate) -> None:
+    if not sources.is_valid(callback_data.code):
+        await call.answer()
+        return
+    await state.update_data(source=callback_data.code)
     data = await state.get_data()
     await state.set_state(Registration.confirm)
-    await message.answer(
+    await call.message.edit_text(t("reg.source_set", source=t(sources.label_key(callback_data.code))))
+    await call.message.answer(
         t(
             "reg.summary",
             first_name=esc(data["first_name"]),
             last_name=esc(data["last_name"]),
             phone=data["phone"],
-            birth_date=fmt_date(birth),
+            birth_date=fmt_date(datetime.fromisoformat(data["birth_date"]).date()),
+            source=t(sources.label_key(callback_data.code)),
         ),
         reply_markup=confirm_registration_keyboard(t),
     )
+    await call.answer()
 
 
 @router.message(Registration.first_name)
@@ -145,6 +158,7 @@ async def reg_birth_not_text(message: Message, t: Translate) -> None:
 
 
 @router.message(Registration.language)
+@router.message(Registration.source)
 @router.message(Registration.confirm)
 async def reg_use_buttons(message: Message, t: Translate) -> None:
     await message.answer(t("common.use_buttons"))
@@ -174,6 +188,7 @@ async def reg_confirm(
         language=data.get("lang", t.lang),
         referrer_id=data.get("referrer_id"),
         now=datetime.now(TIMEZONE),
+        source=data.get("source"),
     )
     await state.clear()
 

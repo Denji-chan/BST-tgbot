@@ -19,7 +19,7 @@ def template_languages_keyboard(t: Translate, translator: Translator, key: str) 
     for code in LANGUAGES:
         builder.button(text=translator.get(code, "lang.name"), callback_data=TextLangCb(key=key, code=code))
     builder.button(text=t("btn.back"), callback_data=TextActionCb(action="back", key=key, code=""))
-    builder.adjust(len(LANGUAGES), 1)
+    builder.adjust(*([2] * ((len(LANGUAGES) + 1) // 2)), 1)
     return builder.as_markup()
 
 

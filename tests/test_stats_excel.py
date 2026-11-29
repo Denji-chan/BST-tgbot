@@ -48,6 +48,7 @@ def test_excel_workbook():
             phone="+998901234567",
             birth_date=date(2004, 5, 14),
             language="uz",
+            source="Instagram",
             balance=12_500,
             purchases_count=3,
             purchases_sum=780_000,
@@ -62,6 +63,7 @@ def test_excel_workbook():
             phone="+998911112233",
             birth_date=date(2001, 1, 2),
             language="ru",
+            source="Noma'lum",
             balance=0,
             purchases_count=0,
             purchases_sum=0,
@@ -77,8 +79,9 @@ def test_excel_workbook():
     assert ws.max_row == 3
     first = [c.value for c in ws[2]]
     assert first[:4] == [1, "Malika", "Karimova", "+998901234567"]
-    assert first[6] == 12_500 and first[8] == 780_000
-    assert first[9] == datetime(2026, 12, 1, 14, 30)  # Toshkent vaqtida
+    assert first[6] == "Instagram"
+    assert first[7] == 12_500 and first[9] == 780_000
+    assert first[10] == datetime(2026, 12, 1, 14, 30)  # Toshkent vaqtida
     second = [c.value for c in ws[3]]
-    assert second[9] is None
-    assert second[11] == "Ha"
+    assert second[10] is None
+    assert second[12] == "Ha"

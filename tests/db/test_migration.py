@@ -37,3 +37,15 @@ def test_migration_downgrade(tmp_path, monkeypatch):
     command.downgrade(cfg, "base")
     inspector = inspect(create_engine(f"sqlite:///{db_file}"))
     assert set(inspector.get_table_names()) == {"alembic_version"}
+
+
+def test_upgrade_database_from_app(tmp_path):
+    """app.py ishga tushishda chaqiradigan funksiya: bo'sh bazada barcha jadvallarni yaratadi."""
+    from utils.db_api.migrate import upgrade_database
+
+    db_file = tmp_path / "app.db"
+    upgrade_database(f"sqlite+aiosqlite:///{db_file}")
+    upgrade_database(f"sqlite+aiosqlite:///{db_file}")  # ikkinchi marta - hech narsa qilmaydi
+    inspector = inspect(create_engine(f"sqlite:///{db_file}"))
+    assert set(inspector.get_table_names()) - {"alembic_version"} == set(Base.metadata.tables)
+    assert "source" in {c["name"] for c in inspector.get_columns("users")}

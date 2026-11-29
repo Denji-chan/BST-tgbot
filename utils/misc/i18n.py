@@ -6,7 +6,7 @@ aiogram'ga bog'liq emas. Kalit topilmasa, avval standart til (uz), keyin kalitni
 import json
 from pathlib import Path
 
-LANGUAGES: tuple[str, ...] = ("uz", "ru", "en")
+LANGUAGES: tuple[str, ...] = ("uz", "kaa", "ru", "en")  # kaa - qoraqalpoq tili
 DEFAULT_LANGUAGE = "uz"
 LOCALES_DIR = Path(__file__).resolve().parents[2] / "locales"
 

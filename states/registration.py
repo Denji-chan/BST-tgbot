@@ -7,4 +7,5 @@ class Registration(StatesGroup):
     last_name = State()
     phone = State()
     birth_date = State()
+    source = State()
     confirm = State()

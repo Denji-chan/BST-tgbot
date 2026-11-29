@@ -3,6 +3,7 @@
 Ishga tushirish (loyiha papkasida):
     python -m scripts.billz_check
     python -m scripts.billz_check --phone 901234567 --days 14
+    python -m scripts.billz_check --chek 010102091226
 
 Natija ekranga chiqadi va billz_check_natija.txt fayliga yoziladi. Shu faylni dasturchiga yuboring:
 unda kalit va tokenlar yo'q, telefon raqamlarining faqat oxirgi 4 raqami ko'rinadi.
@@ -58,12 +59,29 @@ def out(text: str = "") -> None:
     lines.append(text)
 
 
+def numeric_fields(data: Any, prefix: str = "", depth: int = 0) -> list[str]:
+    """Javobdagi barcha son maydonlari (ism, telefon kabi matnlar chiqarilmaydi)."""
+    found: list[str] = []
+    if isinstance(data, dict):
+        for key, value in sorted(data.items()):
+            path = f"{prefix}{key}"
+            if isinstance(value, bool):
+                found.append(f"{path} = {value}")
+            elif isinstance(value, (int, float)):
+                found.append(f"{path} = {value}")
+            elif isinstance(value, dict) and depth < 2:
+                found.extend(numeric_fields(value, f"{path}.", depth + 1))
+            elif isinstance(value, list) and value and isinstance(value[0], dict) and depth < 2:
+                found.extend(numeric_fields(value[0], f"{path}[0].", depth + 1))
+    return found
+
+
 def short(value: Any, limit: int = 80) -> str:
     text = repr(value)
     return text if len(text) <= limit else text[:limit] + "..."
 
 
-async def run(phone: str | None, days: int) -> int:
+async def run(phone: str | None, days: int, order_number: str | None = None) -> int:
     Env().read_env(str(ROOT / ".env"))
     try:
         settings = build_settings(os.environ)
@@ -106,7 +124,7 @@ async def run(phone: str | None, days: int) -> int:
         shop_ids = [settings.billz_shop_id] if settings.billz_shop_id else None
         rows: list[schemas.TransactionRow] = []
         try:
-            count, rows = await api.transactions(today - timedelta(days=days), today, limit=20, shop_ids=shop_ids)
+            count, rows = await api.transactions(today - timedelta(days=days), today, limit=100, shop_ids=shop_ids)
             out(f"Jami: {count}. Birinchi {len(rows)} tasi:")
             for r in rows[:10]:
                 cust = "bor" if r.customer_id else "yo'q"
@@ -118,6 +136,11 @@ async def run(phone: str | None, days: int) -> int:
         sample = next((r for r in rows if r.customer_id and r.order_type == "SALE"), None) or next(
             (r for r in rows if r.customer_id), None
         )
+        if order_number:
+            wanted = order_number.lstrip("#")
+            sample = next((r for r in rows if wanted in (r.external_id, r.order_id)), None)
+            if sample is None:
+                out(f"#{wanted} raqamli chek oxirgi {days} kun ichida topilmadi.")
         out("\n=== 4. Chek tafsilotlari (cashback maydonlari) ===")
         if sample is None:
             out("Mijozi bor chek topilmadi. Kassada mijoz tanlangan holda bitta sotuv qiling va qayta ishga tushiring.")
@@ -137,6 +160,10 @@ async def run(phone: str | None, days: int) -> int:
                 if items:
                     first = items[0]
                     out(f"  1-mahsulot kalitlari: {sorted(first)[:40]}")
+                out(f"  Chek: #{sample.external_id}, {sample.total} so'm")
+                out("  Barcha son maydonlari (cashback qaysi maydonda kelishini topish uchun):")
+                for line in numeric_fields(top):
+                    out(f"    {line}")
                 parsed = schemas.parse_order(raw, settings.timezone)
                 out(
                     f"Bot shunday tushunadi: summa {parsed.total}, qo'shilgan cashback {parsed.cashback_earned}, "
@@ -160,27 +187,36 @@ async def run(phone: str | None, days: int) -> int:
             if not normalized:
                 out("Telefon raqami noto'g'ri.")
             else:
+                for variant in schemas.phone_search_variants(normalized):
+                    try:
+                        found = await api.find_clients(phone=variant)
+                        matched = sum(schemas.client_has_phone(c, normalized) for c in found)
+                        label = f"- qidiruv '...{variant[-4:]}' ko'rinishida"
+                        out(f"{label}: {len(found)} ta natija, {matched} tasi shu raqam")
+                    except BillzError as err:
+                        out(f"- qidiruv '...{variant[-4:]}' ko'rinishida: XATO {err.status} {err.message}")
                 try:
-                    clients = await api.find_clients(phone=normalized)
-                    out(f"Topildi: {len(clients)}")
-                    for c in clients:
-                        chat = "bor" if c.chat_id else "yo'q"
-                        out(
-                            f"- ID {c.id} | {', '.join(c.phone_numbers)} | balans {c.balance} | "
-                            f"tug'ilgan kun {c.birth_date} | chat_id {chat}"
-                        )
-                        try:
-                            via_customer = await api.get_customer_balance(c.id)
-                            same = "mos" if via_customer == c.balance else "FARQ BOR"
-                            out(f"  /v1/customer/{c.id}: balans {via_customer} ({same})")
-                        except BillzError as err:
-                            problems += 1
-                            out(f"  /v1/customer/{c.id}: XATO {err.status} {err.message}")
-                    if not clients:
-                        out("Bunday telefon bilan mijoz yo'q. Formatni tekshiring: +998XXXXXXXXX")
+                    client = await api.find_client_by_phone(normalized)
                 except BillzError as err:
                     problems += 1
+                    client = None
                     out(f"XATO {err.status}: {err.message} (mijozlarni ko'rishga ruxsat kerak)")
+                if client is None:
+                    problems += 1
+                    out("Bot bu mijozni topa olmaydi. Billz'da shu telefon bilan mijoz bormi, tekshiring.")
+                else:
+                    chat = "bor" if client.chat_id else "yo'q"
+                    out(
+                        f"Bot topadigan mijoz: ID {client.id} | {', '.join(client.phone_numbers)} | "
+                        f"balans {client.balance} | tug'ilgan kun {client.birth_date} | chat_id {chat}"
+                    )
+                    try:
+                        via_customer = await api.get_customer_balance(client.id)
+                        same = "mos" if via_customer == client.balance else "FARQ BOR"
+                        out(f"  /v1/customer/{client.id}: balans {via_customer} ({same})")
+                    except BillzError as err:
+                        problems += 1
+                        out(f"  /v1/customer/{client.id}: XATO {err.status} {err.message}")
 
         out("\n=== Xulosa ===")
         out("Muammo topilmadi." if problems == 0 else f"{problems} ta muammo bor: yuqoridagi XATO qatorlariga qarang.")
@@ -196,8 +232,9 @@ def main() -> None:
     parser = argparse.ArgumentParser(description="Billz API'ni faqat o'qib tekshirish")
     parser.add_argument("--phone", help="Billz'dagi biror mijoz telefoni, masalan 901234567")
     parser.add_argument("--days", type=int, default=7, help="Necha kunlik cheklar ko'rilsin (standart 7)")
+    parser.add_argument("--chek", help="Aniq chek raqami (Billz'dagi Sale #...), masalan 010102091226")
     args = parser.parse_args()
-    raise SystemExit(asyncio.run(run(args.phone, args.days)))
+    raise SystemExit(asyncio.run(run(args.phone, args.days, args.chek)))
 
 
 if __name__ == "__main__":

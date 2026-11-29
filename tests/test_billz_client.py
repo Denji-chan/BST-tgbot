@@ -267,6 +267,19 @@ def test_transactions_falls_back_to_repeated_params():
     assert ("shop_ids", "s1") in second["params"]
 
 
+def test_transactions_without_shop_id_uses_all_shops():
+    server = FakeServer()
+    server.add("POST", "/v1/auth/login", (200, login_body()))
+    server.add("GET", "/v1/shop", (200, {"count": 2, "shops": [{"id": "s1", "name": "A"}, {"id": "s2", "name": "B"}]}))
+    server.add("GET", "/v1/transaction-report-table", (200, {"rows": [], "count": 0}))
+    api, _ = make_api(server)
+    run(api.transactions(date(2026, 12, 1), date(2026, 12, 1)))
+    run(api.transactions(date(2026, 12, 1), date(2026, 12, 1)))
+    report = [c for c in server.calls if c["path"] == "/v1/transaction-report-table"]
+    assert ("shop_ids", "s1,s2") in report[0]["params"]
+    assert len([c for c in server.calls if c["path"] == "/v1/shop"]) == 1  # keshlanadi
+
+
 def test_create_and_update_client_payloads():
     server = FakeServer()
     server.add("POST", "/v1/auth/login", (200, login_body()))

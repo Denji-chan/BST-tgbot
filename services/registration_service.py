@@ -36,6 +36,7 @@ async def register_user(
     language: str,
     referrer_id: int | None,
     now: datetime,
+    source: str | None = None,
 ) -> RegistrationResult:
     if await users.get_by_telegram_id(session, telegram_id) is not None:
         return RegistrationResult(RegistrationStatus.ALREADY_REGISTERED)
@@ -58,6 +59,7 @@ async def register_user(
             phone=phone,
             birth_date=birth_date,
             language=language,
+            source=source,
             referred_by_id=referrer.id if referrer else None,
             registered_at=now,
         )
